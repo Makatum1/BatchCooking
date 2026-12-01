@@ -1,0 +1,294 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringList(val, maxSize) {
+      return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is string);
+    }
+
+    // --- Validation Helpers ---
+
+    function isValidUserPreferences(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() <= 80 &&
+        data.weeklyBudget is number && data.weeklyBudget >= 10 && data.weeklyBudget <= 2000 &&
+        data.currency is string && data.currency in ['EUR', 'USD', 'MXN'] &&
+        data.servings is int && data.servings >= 1 && data.servings <= 12 &&
+        data.daysCount is int && data.daysCount >= 1 && data.daysCount <= 7 &&
+        data.dietType is string && data.dietType.size() >= 1 && data.dietType.size() <= 50 &&
+        data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 60 &&
+        data.maxPrepMinutes is int && data.maxPrepMinutes >= 10 && data.maxPrepMinutes <= 180 &&
+        data.skillLevel is string && data.skillLevel.size() >= 1 && data.skillLevel.size() <= 40 &&
+        data.batchCooking is bool &&
+        isStringList(data.mealSlots, 5) &&
+        isStringList(data.allergies, 20) &&
+        isStringList(data.dislikes, 30) &&
+        isStringList(data.appliances, 15) &&
+        (!('preferredSupermarket' in data) || (data.preferredSupermarket is string && data.preferredSupermarket.size() <= 60)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPlannedMeal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.dayIndex is int && data.dayIndex >= 0 && data.dayIndex <= 6 &&
+        data.dayName is string && data.dayName.size() >= 1 && data.dayName.size() <= 20 &&
+        data.mealType is string && data.mealType.size() >= 1 && data.mealType.size() <= 30 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.prepMinutes is int && data.prepMinutes >= 1 && data.prepMinutes <= 300 &&
+        data.servings is int && data.servings >= 1 && data.servings <= 12 &&
+        data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 500 &&
+        data.calories is int && data.calories >= 0 && data.calories <= 5000 &&
+        data.proteinGrams is int && data.proteinGrams >= 0 && data.proteinGrams <= 500 &&
+        data.carbsGrams is int && data.carbsGrams >= 0 && data.carbsGrams <= 500 &&
+        data.fatGrams is int && data.fatGrams >= 0 && data.fatGrams <= 500 &&
+        isStringList(data.tags, 10) &&
+        isStringList(data.ingredients, 40) &&
+        isStringList(data.steps, 30) &&
+        data.chefTip is string && data.chefTip.size() <= 300 &&
+        data.favorite is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidShoppingItem(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.quantity is string && data.quantity.size() <= 60 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+        (!('supermarket' in data) || (data.supermarket is string && data.supermarket.size() <= 60)) &&
+        data.estimatedPrice is number && data.estimatedPrice >= 0 && data.estimatedPrice <= 500 &&
+        data.purchased is bool &&
+        data.fromPlan is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPantryItem(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.quantity is string && data.quantity.size() <= 60 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavedRecipe(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.mealType is string && data.mealType.size() >= 1 && data.mealType.size() <= 30 &&
+        data.prepMinutes is int && data.prepMinutes >= 1 && data.prepMinutes <= 300 &&
+        data.servings is int && data.servings >= 1 && data.servings <= 12 &&
+        data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 500 &&
+        data.calories is int && data.calories >= 0 && data.calories <= 5000 &&
+        data.proteinGrams is int && data.proteinGrams >= 0 && data.proteinGrams <= 500 &&
+        data.carbsGrams is int && data.carbsGrams >= 0 && data.carbsGrams <= 500 &&
+        data.fatGrams is int && data.fatGrams >= 0 && data.fatGrams <= 500 &&
+        isStringList(data.tags, 10) &&
+        isStringList(data.ingredients, 40) &&
+        isStringList(data.steps, 30) &&
+        data.chefTip is string && data.chefTip.size() <= 300 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'weeklyBudget', 'currency', 'servings',
+          'daysCount', 'dietType', 'goal', 'maxPrepMinutes', 'skillLevel',
+          'batchCooking', 'mealSlots', 'allergies', 'dislikes', 'appliances',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'weeklyBudget', 'currency', 'servings',
+          'daysCount', 'dietType', 'goal', 'maxPrepMinutes', 'skillLevel',
+          'batchCooking', 'mealSlots', 'allergies', 'dislikes', 'appliances',
+          'preferredSupermarket', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserPreferences(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserPreferences(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'weeklyBudget', 'currency', 'servings',
+          'daysCount', 'dietType', 'goal', 'maxPrepMinutes', 'skillLevel',
+          'batchCooking', 'mealSlots', 'allergies', 'dislikes', 'appliances',
+          'preferredSupermarket', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Weekly Planned Meals
+      match /meals/{mealId} {
+        allow get: if isOwner(userId) && isValidId(mealId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(mealId) &&
+          incoming().keys().hasAll([
+            'userId', 'dayIndex', 'dayName', 'mealType', 'title', 'description',
+            'prepMinutes', 'servings', 'estimatedCost', 'calories', 'proteinGrams',
+            'carbsGrams', 'fatGrams', 'tags', 'ingredients', 'steps', 'chefTip',
+            'favorite', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'dayIndex', 'dayName', 'mealType', 'title', 'description',
+            'prepMinutes', 'servings', 'estimatedCost', 'calories', 'proteinGrams',
+            'carbsGrams', 'fatGrams', 'tags', 'ingredients', 'steps', 'chefTip',
+            'favorite', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidPlannedMeal(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(mealId) &&
+          isValidPlannedMeal(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action: Toggle favorite
+            incoming().diff(existing()).affectedKeys().hasOnly(['favorite', 'updatedAt']) ||
+            // Action: Replace/edit meal details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'dayIndex', 'dayName', 'mealType', 'title', 'description',
+              'prepMinutes', 'servings', 'estimatedCost', 'calories', 'proteinGrams',
+              'carbsGrams', 'fatGrams', 'tags', 'ingredients', 'steps', 'chefTip',
+              'favorite', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(mealId);
+      }
+
+      // Smart Shopping List
+      match /shopping_items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(itemId) &&
+          incoming().keys().hasAll([
+            'userId', 'name', 'quantity', 'category', 'estimatedPrice',
+            'purchased', 'fromPlan', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'quantity', 'category', 'supermarket', 'estimatedPrice',
+            'purchased', 'fromPlan', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidShoppingItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(itemId) &&
+          isValidShoppingItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action: Toggle purchased
+            incoming().diff(existing()).affectedKeys().hasOnly(['purchased', 'updatedAt']) ||
+            // Action: Edit shopping item
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'quantity', 'category', 'supermarket', 'estimatedPrice', 'purchased', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // User Pantry
+      match /pantry_items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(itemId) &&
+          incoming().keys().hasAll([
+            'userId', 'name', 'quantity', 'category', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'quantity', 'category', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidPantryItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(itemId) &&
+          isValidPantryItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'quantity', 'category', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Saved Favorite Recipes
+      match /favorites/{favoriteId} {
+        allow get: if isOwner(userId) && isValidId(favoriteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(favoriteId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'description', 'mealType', 'prepMinutes', 'servings',
+            'estimatedCost', 'calories', 'proteinGrams', 'carbsGrams', 'fatGrams',
+            'tags', 'ingredients', 'steps', 'chefTip', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'description', 'mealType', 'prepMinutes', 'servings',
+            'estimatedCost', 'calories', 'proteinGrams', 'carbsGrams', 'fatGrams',
+            'tags', 'ingredients', 'steps', 'chefTip', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidSavedRecipe(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(favoriteId) &&
+          isValidSavedRecipe(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'mealType', 'prepMinutes', 'servings',
+            'estimatedCost', 'calories', 'proteinGrams', 'carbsGrams', 'fatGrams',
+            'tags', 'ingredients', 'steps', 'chefTip', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(favoriteId);
+      }
+    }
+  }
+}

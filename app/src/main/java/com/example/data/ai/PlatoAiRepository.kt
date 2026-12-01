@@ -1,0 +1,339 @@
+package com.example.data.ai
+
+import android.util.Log
+import com.example.data.model.CulinaryOptions
+import com.example.data.model.GeneratedMealPlanResult
+import com.example.data.model.PantryItem
+import com.example.data.model.PlannedMeal
+import com.example.data.model.ShoppingItem
+import com.example.data.model.UserPreferences
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.generationConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+
+private const val TAG = "PlatoAiRepository"
+private const val MODEL_NAME = "gemini-3.8-flash"
+private const val AI_TIMEOUT_MS = 60_000L
+
+class PlatoAiRepository {
+
+    private val mealSchema = Schema.obj(
+        properties = mapOf(
+            "dayIndex" to Schema.integer(description = "0 para Lunes hasta 6 para Domingo"),
+            "dayName" to Schema.string(description = "Nombre del día en español (ej. Lunes)"),
+            "mealType" to Schema.string(description = "Tipo de comida: Desayuno, Comida, Merienda o Cena"),
+            "title" to Schema.string(description = "Nombre atractivo del plato en español"),
+            "description" to Schema.string(description = "Descripción breve y apetitosa de 1 frase"),
+            "prepMinutes" to Schema.integer(description = "Tiempo total de preparación en minutos"),
+            "estimatedCost" to Schema.double(description = "Coste total estimado para todas las raciones en la moneda pedida"),
+            "calories" to Schema.integer(description = "Calorías por ración"),
+            "proteinGrams" to Schema.integer(description = "Gramos de proteína por ración"),
+            "carbsGrams" to Schema.integer(description = "Gramos de carbohidratos por ración"),
+            "fatGrams" to Schema.integer(description = "Gramos de grasa por ración"),
+            "tags" to Schema.array(items = Schema.string(), description = "2 a 4 etiquetas cortas"),
+            "ingredients" to Schema.array(
+                items = Schema.string(),
+                description = "Lista de ingredientes con cantidades exactas escaladas para el número de personas"
+            ),
+            "steps" to Schema.array(
+                items = Schema.string(),
+                description = "Pasos claros y numerables de preparación en español"
+            ),
+            "chefTip" to Schema.string(description = "Consejo práctico de ahorro, batch cooking o sabor"),
+        )
+    )
+
+    private val shoppingItemSchema = Schema.obj(
+        properties = mapOf(
+            "name" to Schema.string(description = "Nombre del ingrediente"),
+            "quantity" to Schema.string(description = "Cantidad total consolidada para toda la semana (ej. 600g, 2 uds)"),
+            "category" to Schema.enumeration(
+                values = CulinaryOptions.shoppingCategories,
+                description = "Categoría de pasillo del supermercado"
+            ),
+            "estimatedPrice" to Schema.double(description = "Precio estimado realista en la moneda indicada"),
+        )
+    )
+
+    private val weeklyPlanSchema = Schema.obj(
+        properties = mapOf(
+            "summaryTip" to Schema.string(description = "Resumen breve en español explicando cómo se optimizó el presupuesto y la dieta"),
+            "estimatedSavingsFromPantry" to Schema.double(description = "Ahorro estimado al reutilizar ingredientes de la despensa"),
+            "meals" to Schema.array(
+                items = mealSchema,
+                description = "Todas las comidas del plan para los días y franjas solicitados"
+            ),
+            "shoppingList" to Schema.array(
+                items = shoppingItemSchema,
+                description = "Lista consolidada de ingredientes a comprar, descontando lo que ya está en la despensa"
+            ),
+        )
+    )
+
+    private val weeklyPlanModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = weeklyPlanSchema
+            }
+        )
+    }
+
+    private val singleMealModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = mealSchema
+            }
+        )
+    }
+
+    suspend fun generateWeeklyPlan(
+        prefs: UserPreferences,
+        pantryItems: List<PantryItem>,
+    ): GeneratedMealPlanResult {
+        val slots = prefs.mealSlots.ifEmpty { listOf("Desayuno", "Comida", "Cena") }
+        val daysList = CulinaryOptions.dayNames.take(prefs.daysCount.coerceIn(1, 7))
+        val pantryText = if (pantryItems.isEmpty()) {
+            "Ninguno registrado"
+        } else {
+            pantryItems.joinToString(", ") { item ->
+                if (item.quantity.isNotBlank()) "${item.name} (${item.quantity})" else item.name
+            }
+        }
+        val allergiesText = prefs.allergies.ifEmpty { listOf("Ninguna") }.joinToString(", ")
+        val dislikesText = prefs.dislikes.ifEmpty { listOf("Ninguno") }.joinToString(", ")
+        val appliancesText = prefs.appliances.ifEmpty { listOf("Cocina básica") }.joinToString(", ")
+        val supermarketName = prefs.preferredSupermarket.ifBlank { "Mercadona" }
+
+        val prompt = """
+            Eres un chef nutricionista y planificador experto en ahorro doméstico en español.
+            Diseña un menú semanal realista, delicioso, variado y 100% adaptado a estas condiciones:
+            - Supermercado habitual del usuario: $supermarketName. Adapta los ingredientes, formatos de envase habituales y precios estimados a lo que se suele encontrar en $supermarketName.
+            - Presupuesto semanal MÁXIMO: ${prefs.weeklyBudget} ${prefs.currency} (la suma de shoppingList.estimatedPrice debe ajustarse a este presupuesto o quedar por debajo).
+            - Número de personas (raciones exactas): ${prefs.servings}. Escala todas las cantidades de ingredientes y costes para ${prefs.servings} personas.
+            - Días a planificar (${daysList.size} días): ${daysList.joinToString(", ")} (dayIndex de 0 a ${daysList.size - 1}).
+            - Comidas por día: ${slots.joinToString(", ")}. Genera exactamente 1 plato por cada combinación día + comida.
+            - Tipo de dieta: ${prefs.dietType}.
+            - Objetivo: ${prefs.goal}.
+            - Tiempo máximo habitual de cocina: ${prefs.maxPrepMinutes} minutos.
+            - Nivel de cocina: ${prefs.skillLevel}.
+            - Electrodomésticos disponibles: $appliancesText.
+            - Batch cooking / aprovechamiento de ingredientes: ${if (prefs.batchCooking) "Sí, reutiliza bases y verduras entre días para ahorrar dinero y tiempo" else "No es necesario"}.
+            - ALERGIAS E INTOLERANCIAS (PROHIBIDO incluir estos ingredientes o trazas): $allergiesText.
+            - INGREDIENTES QUE NO GUSTAN (NO incluir): $dislikesText.
+            - INGREDIENTES YA EN DESPENSA (úsalos en las recetas y NO los incluyas en shoppingList si ya hay suficiente): $pantryText.
+
+            Requisitos de calidad:
+            1. Todas las recetas en español natural, con ingredientes exactos para ${prefs.servings} personas y 3 a 6 pasos claros.
+            2. Consolida la lista de la compra (shoppingList) sumando cantidades de ingredientes repetidos durante la semana para comprar de forma inteligente.
+            3. Respeta rigurosamente las alergias, dieta y presupuesto.
+        """.trimIndent()
+
+        return try {
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                weeklyPlanModel.generateContent(prompt)
+            }
+            val rawJson = response.text
+                ?: throw IllegalStateException("La IA devolvió una respuesta vacía.")
+            parseWeeklyPlan(rawJson, prefs.servings, supermarketName)
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Weekly plan generation timed out", e)
+            throw IllegalStateException("La generación tardó más de 60 segundos. Inténtalo de nuevo.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Weekly plan generation failed", e)
+            throw e
+        }
+    }
+
+    suspend fun swapSingleMeal(
+        currentMeal: PlannedMeal,
+        prefs: UserPreferences,
+        pantryItems: List<PantryItem>,
+        existingTitles: List<String>,
+    ): PlannedMeal {
+        val pantryText = pantryItems.joinToString(", ") { it.name }.ifBlank { "Ninguno" }
+        val prompt = """
+            Eres un chef nutricionista en español. Sugiere UNA receta alternativa diferente para sustituir "${currentMeal.title}" del ${currentMeal.dayName} (${currentMeal.mealType}).
+            Condiciones obligatorias:
+            - NO repitas ninguno de estos platos ya presentes en la semana: ${existingTitles.joinToString(", ")}.
+            - dayIndex debe ser ${currentMeal.dayIndex}, dayName debe ser "${currentMeal.dayName}", mealType debe ser "${currentMeal.mealType}".
+            - Raciones exactas: ${prefs.servings} personas.
+            - Dieta: ${prefs.dietType}. Objetivo: ${prefs.goal}.
+            - Tiempo máximo: ${prefs.maxPrepMinutes} min. Nivel: ${prefs.skillLevel}.
+            - Presupuesto objetivo para este plato: alrededor de ${"%.2f".format(currentMeal.estimatedCost.coerceAtLeast(3.0))} ${prefs.currency}.
+            - Electrodomésticos: ${prefs.appliances.joinToString(", ").ifBlank { "Básicos" }}.
+            - PROHIBIDO por alergias: ${prefs.allergies.joinToString(", ").ifBlank { "Ninguna" }}.
+            - NO gustan: ${prefs.dislikes.joinToString(", ").ifBlank { "Ninguno" }}.
+            - Despensa disponible: $pantryText.
+            Devuelve la receta completa en español con ingredientes escalados para ${prefs.servings} personas y pasos claros.
+        """.trimIndent()
+
+        return try {
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                singleMealModel.generateContent(prompt)
+            }
+            val rawJson = response.text
+                ?: throw IllegalStateException("La IA no devolvió receta alternativa.")
+            parseSingleMeal(JSONObject(rawJson), prefs.servings).copy(
+                id = currentMeal.id,
+                dayIndex = currentMeal.dayIndex,
+                dayName = currentMeal.dayName,
+                mealType = currentMeal.mealType,
+                favorite = false,
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Swap meal timed out", e)
+            throw IllegalStateException("Tiempo de espera agotado al buscar alternativa.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Swap meal failed", e)
+            throw e
+        }
+    }
+
+    suspend fun generatePantryRecipe(
+        prefs: UserPreferences,
+        pantryItems: List<PantryItem>,
+    ): PlannedMeal {
+        val pantryText = pantryItems.joinToString(", ") { item ->
+            if (item.quantity.isNotBlank()) "${item.name} (${item.quantity})" else item.name
+        }
+        val prompt = """
+            Eres un chef experto en cocina de aprovechamiento en español.
+            Crea UNA receta deliciosa y creativa usando PRINCIPALMENTE estos ingredientes que el usuario ya tiene en su despensa:
+            $pantryText.
+            Requisitos:
+            - Escala para ${prefs.servings} personas.
+            - Dieta: ${prefs.dietType}.
+            - PROHIBIDO por alergias: ${prefs.allergies.joinToString(", ").ifBlank { "Ninguna" }}.
+            - NO gustan: ${prefs.dislikes.joinToString(", ").ifBlank { "Ninguno" }}.
+            - Tiempo máximo: ${prefs.maxPrepMinutes} min.
+            - dayIndex = 0, dayName = "Despensa", mealType = "Aprovechamiento".
+            - Minimiza compras adicionales y explica en chefTip cómo aprovechar sobras.
+        """.trimIndent()
+
+        return try {
+            val response = withTimeout(AI_TIMEOUT_MS) {
+                singleMealModel.generateContent(prompt)
+            }
+            val rawJson = response.text
+                ?: throw IllegalStateException("La IA no devolvió receta.")
+            parseSingleMeal(JSONObject(rawJson), prefs.servings).copy(
+                dayName = "Aprovechamiento",
+                mealType = "Con tu despensa",
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Pantry recipe timed out", e)
+            throw IllegalStateException("Tiempo de espera agotado al crear la receta.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Pantry recipe failed", e)
+            throw e
+        }
+    }
+
+    private fun parseWeeklyPlan(
+        rawJson: String,
+        servings: Int,
+        supermarketName: String,
+    ): GeneratedMealPlanResult {
+        val root = JSONObject(rawJson)
+        val summaryTip = root.optString("summaryTip", "").take(300)
+        val savings = root.optDouble("estimatedSavingsFromPantry", 0.0).coerceIn(0.0, 500.0)
+
+        val mealsArray = root.optJSONArray("meals") ?: JSONArray()
+        val meals = (0 until mealsArray.length()).mapNotNull { idx ->
+            mealsArray.optJSONObject(idx)?.let { parseSingleMeal(it, servings) }
+        }
+
+        val shoppingArray = root.optJSONArray("shoppingList") ?: JSONArray()
+        val shoppingItems = (0 until shoppingArray.length()).mapNotNull { idx ->
+            shoppingArray.optJSONObject(idx)?.let { obj ->
+                val name = obj.optString("name", "").trim().take(100)
+                if (name.isBlank()) return@mapNotNull null
+                val rawCategory = obj.optString("category", "Otros").trim()
+                val validCategory = CulinaryOptions.shoppingCategories.firstOrNull {
+                    it.equals(rawCategory, ignoreCase = true)
+                } ?: "Otros"
+                ShoppingItem(
+                    name = name,
+                    quantity = obj.optString("quantity", "1 ud").trim().take(60),
+                    category = validCategory,
+                    supermarket = supermarketName.take(60),
+                    estimatedPrice = obj.optDouble("estimatedPrice", 1.5).coerceIn(0.0, 500.0),
+                    purchased = false,
+                    fromPlan = true,
+                )
+            }
+        }
+
+        return GeneratedMealPlanResult(
+            summaryTip = summaryTip,
+            estimatedSavingsFromPantry = savings,
+            meals = meals,
+            shoppingItems = shoppingItems,
+        )
+    }
+
+    private fun parseSingleMeal(obj: JSONObject, defaultServings: Int): PlannedMeal {
+        val dayIndex = obj.optInt("dayIndex", 0).coerceIn(0, 6)
+        val dayName = obj.optString("dayName", CulinaryOptions.dayNames[dayIndex])
+            .trim()
+            .ifBlank { CulinaryOptions.dayNames[dayIndex] }
+            .take(20)
+        val mealType = obj.optString("mealType", "Comida").trim().ifBlank { "Comida" }.take(30)
+        val title = obj.optString("title", "Receta saludable").trim().ifBlank { "Receta saludable" }.take(120)
+        val description = obj.optString("description", "").trim().take(400)
+        val prepMinutes = obj.optInt("prepMinutes", 25).coerceIn(1, 300)
+        val estimatedCost = obj.optDouble("estimatedCost", 6.0).coerceIn(0.0, 500.0)
+        val calories = obj.optInt("calories", 450).coerceIn(0, 5000)
+        val protein = obj.optInt("proteinGrams", 25).coerceIn(0, 500)
+        val carbs = obj.optInt("carbsGrams", 45).coerceIn(0, 500)
+        val fat = obj.optInt("fatGrams", 15).coerceIn(0, 500)
+        val tags = obj.optJSONArray("tags").toStringList(10)
+        val ingredients = obj.optJSONArray("ingredients").toStringList(40)
+        val steps = obj.optJSONArray("steps").toStringList(30)
+        val chefTip = obj.optString("chefTip", "").trim().take(300)
+
+        return PlannedMeal(
+            dayIndex = dayIndex,
+            dayName = dayName,
+            mealType = mealType,
+            title = title,
+            description = description,
+            prepMinutes = prepMinutes,
+            servings = defaultServings.coerceIn(1, 12),
+            estimatedCost = estimatedCost,
+            calories = calories,
+            proteinGrams = protein,
+            carbsGrams = carbs,
+            fatGrams = fat,
+            tags = tags,
+            ingredients = ingredients,
+            steps = steps,
+            chefTip = chefTip,
+            favorite = false,
+        )
+    }
+
+    private fun JSONArray?.toStringList(maxItems: Int): List<String> {
+        if (this == null) return emptyList()
+        val count = minOf(length(), maxItems)
+        return (0 until count).mapNotNull { i ->
+            optString(i, "").trim().takeIf { it.isNotBlank() }
+        }
+    }
+}

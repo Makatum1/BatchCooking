@@ -1,0 +1,52 @@
+<resources>
+    <string name="app_name">PlatoPro</string>
+    <string name="app_tagline">Tu planificador semanal inteligente con IA</string>
+    <string name="auth_welcome_title">Come mejor, gasta menos</string>
+    <string name="auth_welcome_subtitle">Menús semanales, recetas a medida y lista de la compra adaptados a tu presupuesto, dieta y despensa.</string>
+    <string name="auth_sign_in_google">Continuar con Google</string>
+    <string name="auth_signing_in">Iniciando sesión…</string>
+    <string name="auth_feature_budget">Presupuesto bajo control</string>
+    <string name="auth_feature_diet">Dieta, alergias y gustos</string>
+    <string name="auth_feature_shopping">Lista y despensa sincronizadas</string>
+
+    <string name="nav_plan">Plan</string>
+    <string name="nav_shopping">Compra</string>
+    <string name="nav_pantry">Despensa</string>
+    <string name="nav_profile">Perfil</string>
+
+    <string name="plan_generate_ai">Generar menú con IA</string>
+    <string name="plan_generating_ai">Creando tu menú personalizado…</string>
+    <string name="plan_empty_title">Tu semana culinaria te espera</string>
+    <string name="plan_empty_body">Configura tu presupuesto, personas y dieta, y deja que la IA cree tus recetas y lista de la compra al instante.</string>
+    <string name="plan_swap_meal">Cambiar con IA</string>
+    <string name="plan_budget_summary">Presupuesto semanal</string>
+
+    <string name="recipe_ingredients">Ingredientes</string>
+    <string name="recipe_steps">Preparación paso a paso</string>
+    <string name="recipe_start_cooking">Modo Cocina</string>
+    <string name="recipe_share">Compartir</string>
+    <string name="recipe_chef_tip">Consejo del chef</string>
+
+    <string name="cooking_mode_title">Modo Cocina</string>
+    <string name="cooking_timer_title">Temporizador</string>
+    <string name="cooking_read_aloud">Leer paso en voz alta</string>
+    <string name="cooking_stop_reading">Detener lectura</string>
+
+    <string name="shopping_title">Lista de la compra</string>
+    <string name="shopping_add_item">Añadir producto</string>
+    <string name="shopping_move_to_pantry">Pasar comprados a Despensa</string>
+    <string name="shopping_clear_purchased">Limpiar comprados</string>
+    <string name="shopping_empty_title">Tu cesta está vacía</string>
+    <string name="shopping_empty_body">Genera un menú semanal con IA para crear tu lista automáticamente o añade productos manualmente.</string>
+
+    <string name="pantry_title">Mi Despensa</string>
+    <string name="pantry_add_item">Añadir ingrediente</string>
+    <string name="pantry_suggest_recipe">Receta IA con mi despensa</string>
+    <string name="pantry_empty_title">Añade lo que ya tienes</string>
+    <string name="pantry_empty_body">Usaremos tu despensa para descontar ingredientes de la compra y evitar desperdicios.</string>
+
+    <string name="profile_title">Tu Perfil Culinario</string>
+    <string name="profile_save">Guardar preferencias</string>
+    <string name="profile_sign_out">Cerrar sesión</string>
+    <string name="profile_favorites_title">Recetas favoritas</string>
+</resources>

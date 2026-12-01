@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-platopro-f090fab7-07a9-4f75-b1fc-7340dd3dfad7</string>
+    <string name="recaptcha_site_key" translatable="false">6LcWqTsuAAAAACyNQvcW1sZiwdfPybMfOKBR-Mxd</string>
+</resources>
