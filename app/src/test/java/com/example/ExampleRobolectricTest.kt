@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.ai.DailyAiQuotaManager
 import com.example.data.model.CulinaryOptions
 import com.example.data.model.UserPreferences
+import com.example.data.pdf.PdfExportType
 import com.example.data.repository.PlatoLocalRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -71,5 +72,17 @@ class ExampleRobolectricTest {
     val items = repo.observeShoppingItems("guest_local").first()
     assertEquals(1, items.size)
     assertEquals("Lidl", items.first().supermarket)
+  }
+
+  @Test
+  fun `pdf export types and file provider paths are configured`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    assertEquals(3, PdfExportType.entries.size)
+    assertEquals("PlatoPro_Lista_Compra.pdf", PdfExportType.SHOPPING_LIST.fileName)
+    assertEquals("PlatoPro_Recetas.pdf", PdfExportType.RECIPES.fileName)
+    assertEquals("PlatoPro_Menu_Completo.pdf", PdfExportType.BOTH.fileName)
+
+    val parser = context.resources.getXml(R.xml.file_paths)
+    assertTrue(parser != null)
   }
 }

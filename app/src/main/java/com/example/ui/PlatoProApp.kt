@@ -352,6 +352,7 @@ private fun AuthenticatedPlatoApp(
                                     PlatoTab.SHOPPING -> ShoppingScreen(
                                         preferences = preferences,
                                         shoppingState = shoppingState,
+                                        meals = mealsList,
                                         onSelectSupermarket = viewModel::updatePreferredSupermarket,
                                         onToggleItem = viewModel::toggleShoppingItem,
                                         onAddItem = viewModel::addShoppingItem,

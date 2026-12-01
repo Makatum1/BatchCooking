@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Kitchen
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingBasket
@@ -61,14 +62,18 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.CulinaryOptions
+import com.example.data.model.PlannedMeal
 import com.example.data.model.ShoppingItem
 import com.example.data.model.UserPreferences
+import com.example.data.pdf.PdfExportType
+import com.example.ui.components.PdfExportDialog
 import com.example.ui.viewmodel.DataUiState
 
 @Composable
 fun ShoppingScreen(
     preferences: UserPreferences,
     shoppingState: DataUiState<List<ShoppingItem>>,
+    meals: List<PlannedMeal> = emptyList(),
     onSelectSupermarket: (String) -> Unit,
     onToggleItem: (ShoppingItem) -> Unit,
     onAddItem: (name: String, quantity: String, category: String, price: Double, supermarket: String) -> Unit,
@@ -78,6 +83,7 @@ fun ShoppingScreen(
 ) {
     val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
+    var showPdfDialog by remember { mutableStateOf(false) }
     val currency = preferences.currencySymbol()
     val selectedSupermarkets = preferences.selectedSupermarketsList()
     val activeSupermarket = preferences.formattedSupermarkets()
@@ -112,32 +118,48 @@ fun ShoppingScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (items.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                val text = buildString {
-                                    appendLine("🛒 Lista de la compra PlatoPro ($activeSupermarket)")
-                                    items.groupBy { it.category }.forEach { (cat, list) ->
-                                        appendLine("\n$cat:")
-                                        list.forEach { item ->
-                                            val mark = if (item.purchased) "✅" else "⬜"
-                                            val qty = if (item.quantity.isNotBlank()) " (${item.quantity})" else ""
-                                            appendLine("$mark ${item.name}$qty")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (items.isNotEmpty() || meals.isNotEmpty()) {
+                            IconButton(
+                                onClick = { showPdfDialog = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("shopping_export_pdf_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PictureAsPdf,
+                                    contentDescription = "Exportar a PDF",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        if (items.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    val text = buildString {
+                                        appendLine("🛒 Lista de la compra PlatoPro ($activeSupermarket)")
+                                        items.groupBy { it.category }.forEach { (cat, list) ->
+                                            appendLine("\n$cat:")
+                                            list.forEach { item ->
+                                                val mark = if (item.purchased) "✅" else "⬜"
+                                                val qty = if (item.quantity.isNotBlank()) " (${item.quantity})" else ""
+                                                appendLine("$mark ${item.name}$qty")
+                                            }
                                         }
                                     }
-                                }
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, text)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Compartir lista"))
-                            },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = "Compartir lista de la compra",
-                            )
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, text)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Compartir lista"))
+                                },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "Compartir lista de la compra",
+                                )
+                            }
                         }
                     }
                 }
@@ -366,6 +388,16 @@ fun ShoppingScreen(
                 contentDescription = stringResource(R.string.shopping_add_item),
             )
         }
+    }
+
+    if (showPdfDialog) {
+        PdfExportDialog(
+            initialType = PdfExportType.SHOPPING_LIST,
+            preferences = preferences,
+            meals = meals,
+            shoppingItems = items,
+            onDismiss = { showPdfDialog = false },
+        )
     }
 
     if (showAddDialog) {

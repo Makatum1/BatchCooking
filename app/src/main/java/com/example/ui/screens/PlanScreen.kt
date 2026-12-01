@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restaurant
@@ -84,6 +85,8 @@ import com.example.data.model.CulinaryOptions
 import com.example.data.model.PlannedMeal
 import com.example.data.model.ShoppingItem
 import com.example.data.model.UserPreferences
+import com.example.data.pdf.PdfExportType
+import com.example.ui.components.PdfExportDialog
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.DataUiState
 
@@ -108,6 +111,7 @@ fun PlanScreen(
     onDismissAiError: () -> Unit,
 ) {
     var showNewPlanDialog by remember { mutableStateOf(false) }
+    var showPdfDialog by remember { mutableStateOf(false) }
 
     val meals = (mealsState as? DataUiState.Success)?.data ?: emptyList()
     var showQuickAdjustments by remember(meals.isEmpty()) { mutableStateOf(meals.isEmpty()) }
@@ -222,28 +226,54 @@ fun PlanScreen(
                                         )
                                     }
                                 }
-                                Surface(
-                                    onClick = { showQuickAdjustments = !showQuickAdjustments },
-                                    color = Color.White.copy(alpha = 0.24f),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.testTag("plan_edit_preferences_chip"),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        onClick = { showPdfDialog = true },
+                                        color = Color.White.copy(alpha = 0.24f),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.testTag("plan_export_pdf_chip"),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Tune,
-                                            contentDescription = "Ajustar dieta y presupuesto",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = "Ajustar",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color.White,
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PictureAsPdf,
+                                                contentDescription = "Exportar a PDF",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = "PDF",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color.White,
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = { showQuickAdjustments = !showQuickAdjustments },
+                                        color = Color.White.copy(alpha = 0.24f),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.testTag("plan_edit_preferences_chip"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = "Ajustar dieta y presupuesto",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = "Ajustar",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color.White,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -915,6 +945,16 @@ fun PlanScreen(
                     style = MaterialTheme.typography.labelLarge,
                 )
             },
+        )
+    }
+
+    if (showPdfDialog) {
+        PdfExportDialog(
+            initialType = PdfExportType.BOTH,
+            preferences = preferences,
+            meals = meals,
+            shoppingItems = shoppingItems,
+            onDismiss = { showPdfDialog = false },
         )
     }
 
