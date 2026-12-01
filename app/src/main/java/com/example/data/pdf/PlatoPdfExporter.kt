@@ -357,7 +357,8 @@ object PlatoPdfExporter {
 
             bodyPaint.color = COLOR_TEXT_DARK
             bodyPaint.textSize = 10f
-            val infoLine = "Presupuesto: ${"%.0f".format(preferences.weeklyBudget)}$currency · " +
+            val budgetText = if (preferences.weeklyBudget <= 0.0) "Ilimitado" else "${"%.0f".format(preferences.weeklyBudget)}$currency"
+            val infoLine = "Presupuesto: $budgetText · " +
                 "Estimado: ${"%.2f".format(totalCost)}$currency · " +
                 "${meals.size} platos · ${shoppingItems.size} productos"
             canvas.drawText(infoLine, MARGIN + 14f, y + 38f, bodyPaint)

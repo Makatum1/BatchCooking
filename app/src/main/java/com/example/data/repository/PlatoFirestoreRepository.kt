@@ -186,7 +186,7 @@ class PlatoFirestoreRepository(
             if (existingSnap.exists()) {
                 val updatePayload = mapOf(
                     "displayName" to prefs.displayName.trim().take(80),
-                    "weeklyBudget" to prefs.weeklyBudget.coerceIn(10.0, 2000.0),
+                    "weeklyBudget" to prefs.weeklyBudget.coerceIn(0.0, 2000.0),
                     "currency" to validCurrency,
                     "servings" to prefs.servings.coerceIn(1, 12),
                     "daysCount" to prefs.daysCount.coerceIn(1, 7),
@@ -207,7 +207,7 @@ class PlatoFirestoreRepository(
                 val createPayload = mapOf(
                     "userId" to uid,
                     "displayName" to prefs.displayName.trim().take(80),
-                    "weeklyBudget" to prefs.weeklyBudget.coerceIn(10.0, 2000.0),
+                    "weeklyBudget" to prefs.weeklyBudget.coerceIn(0.0, 2000.0),
                     "currency" to validCurrency,
                     "servings" to prefs.servings.coerceIn(1, 12),
                     "daysCount" to prefs.daysCount.coerceIn(1, 7),

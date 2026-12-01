@@ -36,7 +36,7 @@ service cloud.firestore {
     function isValidUserPreferences(data, userId) {
       return data.userId is string && data.userId == userId &&
         data.displayName is string && data.displayName.size() <= 80 &&
-        data.weeklyBudget is number && data.weeklyBudget >= 10 && data.weeklyBudget <= 2000 &&
+        data.weeklyBudget is number && data.weeklyBudget >= 0 && data.weeklyBudget <= 2000 &&
         data.currency is string && data.currency in ['EUR', 'USD', 'MXN'] &&
         data.servings is int && data.servings >= 1 && data.servings <= 12 &&
         data.daysCount is int && data.daysCount >= 1 && data.daysCount <= 7 &&

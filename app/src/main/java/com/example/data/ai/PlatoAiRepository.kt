@@ -116,6 +116,14 @@ class PlatoAiRepository {
     ): GeneratedMealPlanResult {
         val slots = prefs.mealSlots.ifEmpty { listOf("Desayuno", "Comida", "Cena") }
         val daysList = CulinaryOptions.dayNames.take(prefs.daysCount.coerceIn(1, 7))
+        val expectedMealsCount = daysList.size * slots.size
+        val combinationsList = buildString {
+            daysList.forEachIndexed { idx, dayName ->
+                slots.forEach { slot ->
+                    append("($idx: $dayName - $slot), ")
+                }
+            }
+        }.trimEnd(',', ' ')
         val pantryText = if (pantryItems.isEmpty()) {
             "Ninguno registrado"
         } else {
@@ -133,15 +141,21 @@ class PlatoAiRepository {
             val joined = selectedSupermarkets.joinToString(", ")
             "Supermercados donde comprará esta semana: $joined. Adapta los ingredientes, formatos de envase y precios estimados a $joined, y asigna en cada producto de shoppingList el campo supermarket con uno de estos ($joined)."
         }
+        val budgetPromptLine = if (prefs.weeklyBudget <= 0.0) {
+            "Presupuesto semanal: ILIMITADO pero coherente (usa ingredientes de calidad y buena variedad sin excesos ni desperdicio)."
+        } else {
+            "Presupuesto semanal MÁXIMO: ${prefs.weeklyBudget} ${prefs.currency} (la suma de shoppingList.estimatedPrice debe ajustarse a este presupuesto o quedar por debajo)."
+        }
 
         val prompt = """
             Eres un chef nutricionista y planificador experto en ahorro doméstico en español.
             Diseña un menú semanal realista, delicioso, variado y 100% adaptado a estas condiciones:
             - $supermarketPromptLine
-            - Presupuesto semanal MÁXIMO: ${prefs.weeklyBudget} ${prefs.currency} (la suma de shoppingList.estimatedPrice debe ajustarse a este presupuesto o quedar por debajo).
+            - $budgetPromptLine
             - Número de personas (raciones exactas): ${prefs.servings}. Escala todas las cantidades de ingredientes y costes para ${prefs.servings} personas.
             - Días a planificar (${daysList.size} días): ${daysList.joinToString(", ")} (dayIndex de 0 a ${daysList.size - 1}).
-            - Comidas por día: ${slots.joinToString(", ")}. Genera exactamente 1 plato por cada combinación día + comida.
+            - Comidas por día (${slots.size}): ${slots.joinToString(", ")}.
+            - OBLIGATORIO: el array "meals" DEBE contener EXACTAMENTE $expectedMealsCount platos, uno para cada combinación: $combinationsList. NO devuelvas solo 1 plato.
             - Tipo de dieta (combinación obligatoria): ${prefs.formattedDiets()}.
             - Objetivo: ${prefs.goal}.
             - Tiempo máximo habitual de cocina: ${prefs.maxPrepMinutes} minutos.
@@ -153,9 +167,9 @@ class PlatoAiRepository {
             - INGREDIENTES YA EN DESPENSA (úsalos en las recetas y NO los incluyas en shoppingList si ya hay suficiente): $pantryText.
 
             Requisitos de calidad:
-            1. Todas las recetas en español natural, con ingredientes exactos para ${prefs.servings} personas y 3 a 6 pasos claros.
+            1. Todas las recetas en español natural, con ingredientes exactos para ${prefs.servings} personas y 3 a 5 pasos claros.
             2. Consolida la lista de la compra (shoppingList) sumando cantidades de ingredientes repetidos durante la semana para comprar de forma inteligente.
-            3. Respeta rigurosamente las alergias, dieta y presupuesto.
+            3. Respeta rigurosamente las alergias, dieta, presupuesto y el número exacto de $expectedMealsCount platos.
         """.trimIndent()
 
         return try {
@@ -163,7 +177,8 @@ class PlatoAiRepository {
                 val groqJsonPrompt = """
                     $prompt
 
-                    Responde EXCLUSIVAMENTE con un objeto JSON válido con esta estructura exacta:
+                    Responde EXCLUSIVAMENTE con un objeto JSON válido (sin texto adicional ni bloques markdown).
+                    El array "meals" DEBE tener los $expectedMealsCount platos completos con esta estructura:
                     {
                       "summaryTip": "string",
                       "estimatedSavingsFromPantry": 0.0,
@@ -205,7 +220,7 @@ class PlatoAiRepository {
                 response.text
                     ?: throw IllegalStateException("La IA devolvió una respuesta vacía.")
             }
-            parseWeeklyPlan(rawJson, prefs.servings, selectedSupermarkets)
+            parseWeeklyPlan(extractJsonObject(rawJson), prefs.servings, selectedSupermarkets)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Weekly plan generation timed out", e)
             throw IllegalStateException("La generación tardó más de 60 segundos. Inténtalo de nuevo.")
@@ -213,7 +228,7 @@ class PlatoAiRepository {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Weekly plan generation failed", e)
-            throw e
+            throw IllegalStateException(toSpanishAiError(e))
         }
     }
 
@@ -250,7 +265,7 @@ class PlatoAiRepository {
                 response.text
                     ?: throw IllegalStateException("La IA no devolvió receta alternativa.")
             }
-            parseSingleMeal(JSONObject(rawJson), prefs.servings).copy(
+            parseSingleMeal(JSONObject(extractJsonObject(rawJson)), prefs.servings).copy(
                 id = currentMeal.id,
                 dayIndex = currentMeal.dayIndex,
                 dayName = currentMeal.dayName,
@@ -264,7 +279,7 @@ class PlatoAiRepository {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Swap meal failed", e)
-            throw e
+            throw IllegalStateException(toSpanishAiError(e))
         }
     }
 
@@ -299,7 +314,7 @@ class PlatoAiRepository {
                 response.text
                     ?: throw IllegalStateException("La IA no devolvió receta.")
             }
-            parseSingleMeal(JSONObject(rawJson), prefs.servings).copy(
+            parseSingleMeal(JSONObject(extractJsonObject(rawJson)), prefs.servings).copy(
                 dayName = "Aprovechamiento",
                 mealType = "Con tu despensa",
             )
@@ -310,7 +325,7 @@ class PlatoAiRepository {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Pantry recipe failed", e)
-            throw e
+            throw IllegalStateException(toSpanishAiError(e))
         }
     }
 
@@ -442,19 +457,31 @@ class PlatoAiRepository {
             var lastError: Exception? = null
             for (modelName in GROQ_MODELS_BY_EFFECTIVENESS) {
                 try {
-                    return@withContext executeGroqRequest(prompt, modelName)
+                    return@withContext executeGroqRequest(prompt, modelName, enforceJsonMode = true)
+                } catch (e: GroqJsonValidationException) {
+                    Log.w(TAG, "Groq JSON validation failed on $modelName, retrying without strict json_object mode", e)
+                    try {
+                        return@withContext executeGroqRequest(prompt, modelName, enforceJsonMode = false)
+                    } catch (inner: GroqRetryableException) {
+                        lastError = inner
+                    }
                 } catch (e: GroqRetryableException) {
                     Log.w(TAG, "Groq model $modelName failed, trying next model", e)
                     lastError = e
                 }
             }
-            throw (lastError ?: IllegalStateException("No hay modelos de Groq disponibles en este momento."))
+            throw (lastError ?: IllegalStateException("No hay modelos de IA disponibles en este momento. Inténtalo más tarde."))
         }
     }
 
     private class GroqRetryableException(message: String) : IllegalStateException(message)
+    private class GroqJsonValidationException(message: String) : IllegalStateException(message)
 
-    private fun executeGroqRequest(prompt: String, modelName: String): String {
+    private fun executeGroqRequest(
+        prompt: String,
+        modelName: String,
+        enforceJsonMode: Boolean,
+    ): String {
         val apiKey = BuildConfig.GROQ_API_KEY.trim()
         val url = URL(GROQ_ENDPOINT)
         val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -468,15 +495,18 @@ class PlatoAiRepository {
 
         val body = JSONObject().apply {
             put("model", modelName)
-            put("temperature", 0.7)
-            put("response_format", JSONObject().put("type", "json_object"))
+            put("temperature", 0.6)
+            put("max_tokens", 8192)
+            if (enforceJsonMode) {
+                put("response_format", JSONObject().put("type", "json_object"))
+            }
             put(
                 "messages",
                 JSONArray().apply {
                     put(
                         JSONObject()
                             .put("role", "system")
-                            .put("content", "Eres un asistente culinario en español. Responde siempre con JSON válido.")
+                            .put("content", "Eres un asistente culinario experto en español. Responde únicamente con un objeto JSON válido, sin texto fuera del JSON.")
                     )
                     put(
                         JSONObject()
@@ -499,24 +529,19 @@ class PlatoAiRepository {
         conn.disconnect()
 
         if (code == 429) {
-            throw GroqRetryableException("Se ha agotado el límite gratuito de tokens en Groq ($modelName). Inténtalo más tarde o mañana.")
+            throw GroqRetryableException("Se ha agotado temporalmente el límite gratuito de la IA. Inténtalo en unos minutos o mañana.")
+        }
+        if (code == 400 && responseText.contains("json", ignoreCase = true)) {
+            throw GroqJsonValidationException("La IA no pudo validar el formato JSON de la respuesta.")
         }
         if (code == 404 || code >= 500) {
-            val detail = runCatching {
-                JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()
-            }.getOrDefault("")
-            throw GroqRetryableException(
-                detail.ifBlank { "Modelo Groq $modelName no disponible ($code)." }
-            )
+            throw GroqRetryableException("El servicio de IA no está disponible temporalmente ($code).")
+        }
+        if (code == 401 || code == 403) {
+            throw IllegalStateException("La clave de acceso a la IA no es válida o no tiene permisos ($code).")
         }
         if (code !in 200..299) {
-            val detail = runCatching {
-                JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()
-            }.getOrDefault("")
-            throw IllegalStateException(
-                if (detail.isNotBlank()) "Error de Groq ($code): $detail"
-                else "Error de Groq ($code). Verifica tu conexión o clave."
-            )
+            throw IllegalStateException("No se pudo generar el contenido con la IA (error $code). Revisa tu conexión a internet.")
         }
 
         val json = JSONObject(responseText)
@@ -528,8 +553,39 @@ class PlatoAiRepository {
             .orEmpty()
 
         if (content.isBlank()) {
-            throw IllegalStateException("Groq devolvió una respuesta vacía.")
+            throw IllegalStateException("La IA devolvió una respuesta vacía. Inténtalo de nuevo.")
         }
         return content
+    }
+
+    private fun extractJsonObject(raw: String): String {
+        val cleaned = raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        return if (start >= 0 && end > start) {
+            cleaned.substring(start, end + 1)
+        } else {
+            cleaned
+        }
+    }
+
+    private fun toSpanishAiError(e: Exception): String {
+        val msg = e.message.orEmpty()
+        return when {
+            e is java.net.UnknownHostException || e is java.net.ConnectException ->
+                "Sin conexión a internet. Comprueba tu red e inténtalo de nuevo."
+            e is java.net.SocketTimeoutException ->
+                "La conexión con la IA tardó demasiado. Inténtalo de nuevo."
+            msg.contains("json", ignoreCase = true) ->
+                "No se pudo interpretar la respuesta de la IA. Inténtalo de nuevo."
+            msg.isNotBlank() && !msg.contains("failed to", ignoreCase = true) && !msg.contains("error:", ignoreCase = true) ->
+                msg
+            else ->
+                "No se pudo completar la petición con la IA. Revisa tu conexión e inténtalo de nuevo."
+        }
     }
 }

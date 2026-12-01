@@ -137,7 +137,7 @@ fun PlanScreen(
     fun buildQuickPreferences(): UserPreferences = preferences.copy(
         daysCount = quickDays.coerceIn(1, 7),
         servings = quickServings.coerceIn(1, 12),
-        weeklyBudget = quickBudget.coerceIn(10.0, 2000.0),
+        weeklyBudget = quickBudget.coerceIn(0.0, 2000.0),
         mealSlots = quickMealSlots.ifEmpty { listOf("Comida", "Cena") },
         preferredSupermarket = quickSupermarkets.joinToString(", ").take(60),
         dietType = quickDiets.ifEmpty { listOf("Mediterránea") }.joinToString(", ").take(50),
@@ -158,10 +158,16 @@ fun PlanScreen(
             meals.sumOf { it.estimatedCost }
         }
     }
-    val budgetRatio = (estimatedPlanCost / preferences.weeklyBudget.coerceAtLeast(1.0))
-        .toFloat()
-        .coerceIn(0f, 1f)
-    val isOverBudget = estimatedPlanCost > preferences.weeklyBudget
+    val isUnlimitedBudget = preferences.weeklyBudget <= 0.0
+    val budgetRatio = if (isUnlimitedBudget) {
+        0f
+    } else {
+        (estimatedPlanCost / preferences.weeklyBudget.coerceAtLeast(1.0))
+            .toFloat()
+            .coerceIn(0f, 1f)
+    }
+    val isOverBudget = !isUnlimitedBudget && estimatedPlanCost > preferences.weeklyBudget
+    val quickBudgetLabel = if (quickBudget <= 0.0) "Ilimitado" else "${"%.0f".format(quickBudget)}$currency"
     val isGenerating = aiState is AiTaskState.GeneratingPlan
     val hasAiQuota = remainingAiUses > 0
 
@@ -308,7 +314,7 @@ fun PlanScreen(
                                         modifier = Modifier.size(15.dp),
                                     )
                                     Text(
-                                        text = "$supermarket · $quickDays días · ${"%.0f".format(quickBudget)}$currency",
+                                        text = "$supermarket · $quickDays días · $quickBudgetLabel",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = Color.White.copy(alpha = 0.92f),
                                     )
@@ -424,17 +430,31 @@ fun PlanScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
                                             IconButton(
-                                                onClick = { if (quickBudget >= 20.0) quickBudget -= 5.0 },
+                                                onClick = {
+                                                    quickBudget = when {
+                                                        quickBudget <= 0.0 -> 0.0
+                                                        quickBudget <= 5.0 -> 0.0
+                                                        else -> quickBudget - 5.0
+                                                    }
+                                                },
                                                 modifier = Modifier.size(34.dp),
                                             ) {
                                                 Icon(Icons.Rounded.Remove, contentDescription = "Menos presupuesto", modifier = Modifier.size(18.dp))
                                             }
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text("${"%.0f".format(quickBudget)}$currency", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                                Text("presupuesto", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(
+                                                    text = if (quickBudget <= 0.0) "Ilimitado" else "${"%.0f".format(quickBudget)}$currency",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = if (quickBudget <= 0.0) "0$currency · coherente" else "presupuesto",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
                                             }
                                             IconButton(
-                                                onClick = { if (quickBudget <= 1990.0) quickBudget += 5.0 },
+                                                onClick = { if (quickBudget <= 1995.0) quickBudget += 5.0 },
                                                 modifier = Modifier.size(34.dp),
                                             ) {
                                                 Icon(Icons.Rounded.Add, contentDescription = "Más presupuesto", modifier = Modifier.size(18.dp))
@@ -691,21 +711,27 @@ fun PlanScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "${"%.2f".format(estimatedPlanCost)}$currency / ${"%.0f".format(preferences.weeklyBudget)}$currency",
+                                    text = if (isUnlimitedBudget) {
+                                        "${"%.2f".format(estimatedPlanCost)}$currency · Ilimitado"
+                                    } else {
+                                        "${"%.2f".format(estimatedPlanCost)}$currency / ${"%.0f".format(preferences.weeklyBudget)}$currency"
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { budgetRatio },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(50)),
-                                color = if (isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            )
+                            if (!isUnlimitedBudget) {
+                                LinearProgressIndicator(
+                                    progress = { budgetRatio },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(50)),
+                                    color = if (isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1016,7 +1042,7 @@ fun PlanScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                text = "• Presupuesto: ${"%.0f".format(quickBudget)}$currency · Súper: $supermarket",
+                                text = "• Presupuesto: $quickBudgetLabel · Súper: $supermarket",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
@@ -1261,8 +1287,13 @@ private fun EmptyPlanCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    val emptyBudgetLabel = if (preferences.weeklyBudget <= 0.0) {
+                        "Ilimitado"
+                    } else {
+                        "${"%.0f".format(preferences.weeklyBudget)}${preferences.currencySymbol()}/semana"
+                    }
                     Text(
-                        text = "• ${preferences.servings} personas · ${"%.0f".format(preferences.weeklyBudget)}${preferences.currencySymbol()}/semana · ${preferences.daysCount} días",
+                        text = "• ${preferences.servings} personas · $emptyBudgetLabel · ${preferences.daysCount} días",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(

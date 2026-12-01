@@ -171,16 +171,16 @@ fun ProfileScreen(
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
-                        text = "${weeklyBudget.roundToInt()}$currencySymbol",
+                        text = if (weeklyBudget <= 0.0) "Ilimitado (0$currencySymbol)" else "${weeklyBudget.roundToInt()}$currencySymbol",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
 
                 Slider(
-                    value = weeklyBudget.toFloat().coerceIn(20f, 300f),
+                    value = weeklyBudget.toFloat().coerceIn(0f, 300f),
                     onValueChange = { weeklyBudget = (it / 5f).roundToInt() * 5.0 },
-                    valueRange = 20f..300f,
+                    valueRange = 0f..300f,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
