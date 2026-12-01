@@ -24,7 +24,8 @@ import java.net.URL
 
 private const val TAG = "PlatoAiRepository"
 private const val MODEL_NAME = "gemini-3.8-flash"
-private const val GROQ_MODEL_NAME = "llama-3.3-70b-versatile"
+private const val GROQ_MODEL_NAME = "openai/gpt-oss-120b"
+private const val GROQ_FALLBACK_MODEL_NAME = "openai/gpt-oss-20b"
 private const val GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 private const val AI_TIMEOUT_MS = 60_000L
 
@@ -435,68 +436,93 @@ class PlatoAiRepository {
 
     private suspend fun callGroqJson(prompt: String): String = withTimeout(AI_TIMEOUT_MS) {
         withContext(Dispatchers.IO) {
-            val apiKey = BuildConfig.GROQ_API_KEY.trim()
-            val url = URL(GROQ_ENDPOINT)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 20_000
-                readTimeout = 55_000
-                doOutput = true
-                setRequestProperty("Authorization", "Bearer $apiKey")
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            try {
+                executeGroqRequest(prompt, GROQ_MODEL_NAME)
+            } catch (e: GroqModelNotFoundException) {
+                Log.w(TAG, "Primary Groq model unavailable, retrying with fallback", e)
+                executeGroqRequest(prompt, GROQ_FALLBACK_MODEL_NAME)
             }
-
-            val body = JSONObject().apply {
-                put("model", GROQ_MODEL_NAME)
-                put("temperature", 0.7)
-                put("response_format", JSONObject().put("type", "json_object"))
-                put(
-                    "messages",
-                    JSONArray().apply {
-                        put(
-                            JSONObject()
-                                .put("role", "system")
-                                .put("content", "Eres un asistente culinario en español. Responde siempre con JSON válido.")
-                        )
-                        put(
-                            JSONObject()
-                                .put("role", "user")
-                                .put("content", prompt)
-                        )
-                    }
-                )
-            }
-
-            conn.outputStream.use { os ->
-                os.write(body.toString().toByteArray(Charsets.UTF_8))
-            }
-
-            val code = conn.responseCode
-            val responseText = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)
-                ?.use { it.readText() }
-                .orEmpty()
-            conn.disconnect()
-
-            if (code == 429) {
-                throw IllegalStateException("Se ha agotado el límite gratuito de tokens en Groq. Inténtalo más tarde o mañana.")
-            }
-            if (code !in 200..299) {
-                throw IllegalStateException("Error de Groq ($code). Verifica tu conexión o clave.")
-            }
-
-            val json = JSONObject(responseText)
-            val content = json.optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content")
-                ?.trim()
-                .orEmpty()
-
-            if (content.isBlank()) {
-                throw IllegalStateException("Groq devolvió una respuesta vacía.")
-            }
-            content
         }
+    }
+
+    private class GroqModelNotFoundException(message: String) : IllegalStateException(message)
+
+    private fun executeGroqRequest(prompt: String, modelName: String): String {
+        val apiKey = BuildConfig.GROQ_API_KEY.trim()
+        val url = URL(GROQ_ENDPOINT)
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 55_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+
+        val body = JSONObject().apply {
+            put("model", modelName)
+            put("temperature", 0.7)
+            put("response_format", JSONObject().put("type", "json_object"))
+            put(
+                "messages",
+                JSONArray().apply {
+                    put(
+                        JSONObject()
+                            .put("role", "system")
+                            .put("content", "Eres un asistente culinario en español. Responde siempre con JSON válido.")
+                    )
+                    put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("content", prompt)
+                    )
+                }
+            )
+        }
+
+        conn.outputStream.use { os ->
+            os.write(body.toString().toByteArray(Charsets.UTF_8))
+        }
+
+        val code = conn.responseCode
+        val responseText = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader(Charsets.UTF_8)
+            ?.use { it.readText() }
+            .orEmpty()
+        conn.disconnect()
+
+        if (code == 429) {
+            throw IllegalStateException("Se ha agotado el límite gratuito de tokens en Groq. Inténtalo más tarde o mañana.")
+        }
+        if (code == 404) {
+            val detail = runCatching {
+                JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()
+            }.getOrDefault("")
+            throw GroqModelNotFoundException(
+                detail.ifBlank { "Modelo Groq no disponible (404)." }
+            )
+        }
+        if (code !in 200..299) {
+            val detail = runCatching {
+                JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()
+            }.getOrDefault("")
+            throw IllegalStateException(
+                if (detail.isNotBlank()) "Error de Groq ($code): $detail"
+                else "Error de Groq ($code). Verifica tu conexión o clave."
+            )
+        }
+
+        val json = JSONObject(responseText)
+        val content = json.optJSONArray("choices")
+            ?.optJSONObject(0)
+            ?.optJSONObject("message")
+            ?.optString("content")
+            ?.trim()
+            .orEmpty()
+
+        if (content.isBlank()) {
+            throw IllegalStateException("Groq devolvió una respuesta vacía.")
+        }
+        return content
     }
 }
