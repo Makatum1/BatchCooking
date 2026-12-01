@@ -139,7 +139,7 @@ fun ShoppingScreen(
                             IconButton(
                                 onClick = {
                                     val text = buildString {
-                                        appendLine("🛒 Lista de la compra PlatoPro ($activeSupermarket)")
+                                        appendLine("🛒 Lista de la compra Batch Cooking ($activeSupermarket)")
                                         items.groupBy { it.category }.forEach { (cat, list) ->
                                             appendLine("\n$cat:")
                                             list.forEach { item ->

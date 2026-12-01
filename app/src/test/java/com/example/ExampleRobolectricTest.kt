@@ -25,7 +25,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("PlatoPro", appName)
+    assertEquals("Batch Cooking", appName)
   }
 
   @Test
@@ -82,9 +82,9 @@ class ExampleRobolectricTest {
   fun `pdf export types and file provider paths are configured`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     assertEquals(3, PdfExportType.entries.size)
-    assertEquals("PlatoPro_Lista_Compra.pdf", PdfExportType.SHOPPING_LIST.fileName)
-    assertEquals("PlatoPro_Recetas.pdf", PdfExportType.RECIPES.fileName)
-    assertEquals("PlatoPro_Menu_Completo.pdf", PdfExportType.BOTH.fileName)
+    assertEquals("BatchCooking_Lista_Compra.pdf", PdfExportType.SHOPPING_LIST.fileName)
+    assertEquals("BatchCooking_Recetas.pdf", PdfExportType.RECIPES.fileName)
+    assertEquals("BatchCooking_Menu_Completo.pdf", PdfExportType.BOTH.fileName)
 
     val parser = context.resources.getXml(R.xml.file_paths)
     org.junit.Assert.assertNotNull(parser)

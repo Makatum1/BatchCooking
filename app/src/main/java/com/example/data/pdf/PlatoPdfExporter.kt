@@ -34,9 +34,9 @@ import java.util.Date
 import java.util.Locale
 
 enum class PdfExportType(val label: String, val fileName: String) {
-    SHOPPING_LIST("Lista de la compra", "PlatoPro_Lista_Compra.pdf"),
-    RECIPES("Recetas y menú semanal", "PlatoPro_Recetas.pdf"),
-    BOTH("Menú completo (Recetas + Compra)", "PlatoPro_Menu_Completo.pdf"),
+    SHOPPING_LIST("Lista de la compra", "BatchCooking_Lista_Compra.pdf"),
+    RECIPES("Recetas y menú semanal", "BatchCooking_Recetas.pdf"),
+    BOTH("Menú completo (Recetas + Compra)", "BatchCooking_Menu_Completo.pdf"),
 }
 
 enum class PdfDeliveryMode {
@@ -76,8 +76,8 @@ object PlatoPdfExporter {
                 ?: throw IllegalStateException("No se pudo generar el documento PDF.")
             withContext(Dispatchers.Main) {
                 when (deliveryMode) {
-                    PdfDeliveryMode.SHARE -> sharePdfFile(context, pdfFile, "PlatoPro · ${type.label}")
-                    PdfDeliveryMode.PRINT -> printPdfFile(context, pdfFile, "PlatoPro - ${type.label}")
+                    PdfDeliveryMode.SHARE -> sharePdfFile(context, pdfFile, "Batch Cooking · ${type.label}")
+                    PdfDeliveryMode.PRINT -> printPdfFile(context, pdfFile, "Batch Cooking - ${type.label}")
                 }
             }
             pdfFile
@@ -102,14 +102,14 @@ object PlatoPdfExporter {
             writer.finish()
 
             val outputDir = File(context.cacheDir, "shared_docs").apply { mkdirs() }
-            val pdfFile = File(outputDir, "PlatoPro_$safeTitle.pdf")
+            val pdfFile = File(outputDir, "BatchCooking_$safeTitle.pdf")
             FileOutputStream(pdfFile).use { fos -> pdfDocument.writeTo(fos) }
             pdfDocument.close()
 
             withContext(Dispatchers.Main) {
                 when (deliveryMode) {
                     PdfDeliveryMode.SHARE -> sharePdfFile(context, pdfFile, "Receta: ${meal.title}")
-                    PdfDeliveryMode.PRINT -> printPdfFile(context, pdfFile, "PlatoPro - ${meal.title}")
+                    PdfDeliveryMode.PRINT -> printPdfFile(context, pdfFile, "Batch Cooking - ${meal.title}")
                 }
             }
             pdfFile
@@ -129,7 +129,7 @@ object PlatoPdfExporter {
             val marketLabel = preferences.formattedSupermarkets()
             val subtitle = "${preferences.servings} pers. · ${preferences.daysCount} días · ${preferences.dietType} · $marketLabel"
 
-            val writer = PdfPageWriter(context, pdfDocument, "PlatoPro · ${type.label}")
+            val writer = PdfPageWriter(context, pdfDocument, "Batch Cooking · ${type.label}")
             writer.startFirstPage(subtitle = subtitle)
 
             // Summary strip
@@ -169,7 +169,7 @@ object PlatoPdfExporter {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, subject)
-            putExtra(Intent.EXTRA_TEXT, "Adjunto el documento PDF generado con PlatoPro.")
+            putExtra(Intent.EXTRA_TEXT, "Adjunto el documento PDF generado con Batch Cooking.")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Enviar o imprimir PDF"))
@@ -320,7 +320,7 @@ object PlatoPdfExporter {
 
             bodyPaint.color = COLOR_TEXT_MUTED
             bodyPaint.textSize = 9f
-            canvas.drawText("PlatoPro · Planificador Inteligente", MARGIN, PAGE_HEIGHT - 18f, bodyPaint)
+            canvas.drawText("Batch Cooking · Planificador Inteligente", MARGIN, PAGE_HEIGHT - 18f, bodyPaint)
             canvas.drawText("Página $pageNumber", PAGE_WIDTH - MARGIN - 45f, PAGE_HEIGHT - 18f, bodyPaint)
             document.finishPage(page)
             currentPage = null

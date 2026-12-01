@@ -17,7 +17,7 @@ local.properties
 .env
 debug.keystore
 *-debug.log
-PlatoPro.zip
-PlatoPro.apk
+*.zip
+*.apk
 .antigravity/
 .vscode/

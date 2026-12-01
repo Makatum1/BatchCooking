@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">PlatoPro</string>
+    <string name="app_name">Batch Cooking</string>
     <string name="app_tagline">Tu planificador semanal inteligente con IA</string>
     <string name="auth_welcome_title">Come mejor, gasta menos</string>
     <string name="auth_welcome_subtitle">Menús semanales, recetas a medida y lista de la compra adaptados a tu presupuesto, dieta y despensa.</string>

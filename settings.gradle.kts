@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "PlatoPro"
+rootProject.name = "Batch Cooking"
 
 include(":app")
