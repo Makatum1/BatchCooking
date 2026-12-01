@@ -7,20 +7,49 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:242771369419:android:5a480f12c7190c4d28ea4e",
+        "mobilesdk_app_id": "1:242771369419:android:d2e2500107bdbfb528ea4e",
         "android_client_info": {
-          "package_name": "com.aistudio.platopro.mvrkqz"
+          "package_name": "com.aistudio.batchcooking.mvrkqz"
         }
       },
       "oauth_client": [
         {
-          "client_id": "242771369419-f0j16tep252u8ran0f720r81macsr67v.apps.googleusercontent.com",
+          "client_id": "242771369419-ch36j4c85jilgi4cilc8fctup8j0ebrf.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.aistudio.platopro.mvrkqz",
-            "certificate_hash": "3bcf6a435f991734dadaea74440a81fc362e871c"
+            "package_name": "com.aistudio.batchcooking.mvrkqz",
+            "certificate_hash": "d5f86e1fd3961168080ff200b6788fc0351223d8"
           }
         },
+        {
+          "client_id": "242771369419-4urpfids0rvfnf6itu4ikavu6bd51n05.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAislqx21BdDY5_i7gb5V1dOyrz8-55xSI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "242771369419-4urpfids0rvfnf6itu4ikavu6bd51n05.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:242771369419:android:3ee2ace19b1b79a628ea4e",
+        "android_client_info": {
+          "package_name": "com.aistudio.travelcash.krmpzv"
+        }
+      },
+      "oauth_client": [
         {
           "client_id": "242771369419-4urpfids0rvfnf6itu4ikavu6bd51n05.apps.googleusercontent.com",
           "client_type": 3
