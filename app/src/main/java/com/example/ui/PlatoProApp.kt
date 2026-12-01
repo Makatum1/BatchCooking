@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -52,11 +53,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.data.ai.DailyAiQuotaManager
 import com.example.data.ai.PlatoAiRepository
 import com.example.data.auth.signOut
 import com.example.data.model.PlannedMeal
 import com.example.data.model.UserPreferences
 import com.example.data.repository.PlatoFirestoreRepository
+import com.example.data.repository.PlatoLocalRepository
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CookingModeScreen
 import com.example.ui.screens.PantryScreen
@@ -83,9 +86,18 @@ private enum class PlatoTab(
     PROFILE("profile", R.string.nav_profile, Icons.Rounded.Tune, Icons.Outlined.Tune),
 }
 
+private const val SESSION_PREFS = "platopro_session"
+private const val KEY_IS_GUEST = "is_guest"
+private const val GUEST_USER_ID = "guest_local"
+
 @Composable
 fun PlatoProRoot() {
+    val context = LocalContext.current
+    val sessionPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+    }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var isGuestMode by remember { mutableStateOf(sessionPrefs.getBoolean(KEY_IS_GUEST, false)) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -96,17 +108,45 @@ fun PlatoProRoot() {
     }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
-        )
-    } else {
-        key(user.uid) {
-            AuthenticatedPlatoApp(
-                currentUserId = user.uid,
-                userDisplayName = user.displayName.orEmpty(),
-                userEmail = user.email,
-                onSignedOut = { currentUser = null },
+    when {
+        user != null -> {
+            key(user.uid) {
+                AuthenticatedPlatoApp(
+                    currentUserId = user.uid,
+                    userDisplayName = user.displayName.orEmpty(),
+                    userEmail = user.email,
+                    isGuest = false,
+                    onSignedOut = { currentUser = null },
+                )
+            }
+        }
+
+        isGuestMode -> {
+            key(GUEST_USER_ID) {
+                AuthenticatedPlatoApp(
+                    currentUserId = GUEST_USER_ID,
+                    userDisplayName = "Invitado",
+                    userEmail = null,
+                    isGuest = true,
+                    onSignedOut = {
+                        sessionPrefs.edit().putBoolean(KEY_IS_GUEST, false).apply()
+                        isGuestMode = false
+                    },
+                )
+            }
+        }
+
+        else -> {
+            AuthScreen(
+                onAuthSuccess = {
+                    sessionPrefs.edit().putBoolean(KEY_IS_GUEST, false).apply()
+                    isGuestMode = false
+                    currentUser = Firebase.auth.currentUser
+                },
+                onGuestSignIn = {
+                    sessionPrefs.edit().putBoolean(KEY_IS_GUEST, true).apply()
+                    isGuestMode = true
+                },
             )
         }
     }
@@ -117,6 +157,7 @@ private fun AuthenticatedPlatoApp(
     currentUserId: String,
     userDisplayName: String,
     userEmail: String?,
+    isGuest: Boolean,
     onSignedOut: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -124,19 +165,26 @@ private fun AuthenticatedPlatoApp(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: PlatoViewModel = viewModel(
-        key = currentUserId,
+        key = "${currentUserId}_$isGuest",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val repository = if (isGuest) {
+                    PlatoLocalRepository(app)
+                } else {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(databaseId)
+                    PlatoFirestoreRepository(db)
+                }
                 PlatoViewModel(
-                    repository = PlatoFirestoreRepository(db),
+                    repository = repository,
                     aiRepository = PlatoAiRepository(),
+                    quotaManager = DailyAiQuotaManager(app),
                     currentUserId = currentUserId,
                     defaultDisplayName = userDisplayName,
+                    isGuestMode = isGuest,
                 )
             }
         }
@@ -148,6 +196,7 @@ private fun AuthenticatedPlatoApp(
     val pantryState by viewModel.pantryState.collectAsStateWithLifecycle()
     val favoritesState by viewModel.favoritesState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiState.collectAsStateWithLifecycle()
+    val remainingAiUses by viewModel.remainingAiUses.collectAsStateWithLifecycle()
     val selectedDayIndex by viewModel.selectedDayIndex.collectAsStateWithLifecycle()
     val aiPlanSummary by viewModel.aiPlanSummary.collectAsStateWithLifecycle()
     val estimatedSavings by viewModel.estimatedSavings.collectAsStateWithLifecycle()
@@ -287,8 +336,12 @@ private fun AuthenticatedPlatoApp(
                                         aiState = aiState,
                                         aiPlanSummary = aiPlanSummary,
                                         estimatedSavings = estimatedSavings,
+                                        remainingAiUses = remainingAiUses,
+                                        maxDailyAiUses = DailyAiQuotaManager.MAX_DAILY_USES,
                                         onSelectDay = viewModel::selectDay,
-                                        onGeneratePlan = { viewModel.generateWeeklyPlanWithAi() },
+                                        onGeneratePlan = { updatedPrefs ->
+                                            viewModel.generateWeeklyPlanWithAi(overridePreferences = updatedPrefs)
+                                        },
                                         onSwapMeal = viewModel::swapMealWithAi,
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onOpenRecipe = { activeRecipe = it },
@@ -315,6 +368,8 @@ private fun AuthenticatedPlatoApp(
                                         estimatedPlanCost = shoppingList.sumOf { it.estimatedPrice }
                                             .takeIf { it > 0.0 } ?: mealsList.sumOf { it.estimatedCost },
                                         aiState = aiState,
+                                        remainingAiUses = remainingAiUses,
+                                        maxDailyAiUses = DailyAiQuotaManager.MAX_DAILY_USES,
                                         onAddPantryItem = viewModel::addPantryItem,
                                         onDeletePantryItem = viewModel::deletePantryItem,
                                         onGeneratePantryRecipe = viewModel::generateRecipeFromPantry,
@@ -323,6 +378,7 @@ private fun AuthenticatedPlatoApp(
                                     PlatoTab.PROFILE -> ProfileScreen(
                                         preferences = preferences,
                                         userEmail = userEmail,
+                                        isGuest = isGuest,
                                         favoritesState = favoritesState,
                                         aiState = aiState,
                                         onSavePreferences = { updated -> viewModel.savePreferences(updated) },
@@ -333,11 +389,15 @@ private fun AuthenticatedPlatoApp(
                                         onOpenFavoriteRecipe = { activeRecipe = it },
                                         onDeleteFavorite = viewModel::deleteFavorite,
                                         onSignOut = {
-                                            signOut(
-                                                credentialManager = credentialManager,
-                                                scope = scope,
-                                                onSignOutComplete = onSignedOut,
-                                            )
+                                            if (isGuest) {
+                                                onSignedOut()
+                                            } else {
+                                                signOut(
+                                                    credentialManager = credentialManager,
+                                                    scope = scope,
+                                                    onSignOutComplete = onSignedOut,
+                                                )
+                                            }
                                         },
                                     )
                                 }

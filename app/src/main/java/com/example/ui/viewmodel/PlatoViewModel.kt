@@ -3,13 +3,14 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.DailyAiQuotaManager
 import com.example.data.ai.PlatoAiRepository
 import com.example.data.model.PantryItem
 import com.example.data.model.PlannedMeal
 import com.example.data.model.SavedRecipe
 import com.example.data.model.ShoppingItem
 import com.example.data.model.UserPreferences
-import com.example.data.repository.PlatoFirestoreRepository
+import com.example.data.repository.PlatoDataRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -40,11 +41,15 @@ sealed interface AiTaskState {
 }
 
 class PlatoViewModel(
-    private val repository: PlatoFirestoreRepository,
+    private val repository: PlatoDataRepository,
     private val aiRepository: PlatoAiRepository,
+    private val quotaManager: DailyAiQuotaManager,
     private val currentUserId: String,
     private val defaultDisplayName: String,
+    private val isGuestMode: Boolean = false,
 ) : ViewModel() {
+
+    val remainingAiUses: StateFlow<Int> = quotaManager.remainingUses
 
     val preferencesState: StateFlow<DataUiState<UserPreferences>> =
         repository.observePreferences(currentUserId)
@@ -163,6 +168,12 @@ class PlatoViewModel(
 
     fun generateWeeklyPlanWithAi(overridePreferences: UserPreferences? = null) {
         if (_aiState.value is AiTaskState.GeneratingPlan) return
+        if (!quotaManager.hasRemainingUses()) {
+            _aiState.value = AiTaskState.Error(
+                "Has agotado tus ${DailyAiQuotaManager.MAX_DAILY_USES} usos diarios gratuitos de IA. Se reinician mañana a las 00:00."
+            )
+            return
+        }
         viewModelScope.launch {
             _aiState.value = AiTaskState.GeneratingPlan
             try {
@@ -171,7 +182,11 @@ class PlatoViewModel(
                     repository.savePreferences(currentUserId, overridePreferences)
                 }
                 val pantry = currentPantry()
-                val generated = aiRepository.generateWeeklyPlan(prefs, pantry)
+                val generated = aiRepository.generateWeeklyPlan(
+                    prefs = prefs,
+                    pantryItems = pantry,
+                    allowOfflineFallback = false,
+                )
                 if (generated.meals.isEmpty()) {
                     _aiState.value = AiTaskState.Error("No se pudieron generar comidas. Intenta de nuevo.")
                     return@launch
@@ -183,12 +198,13 @@ class PlatoViewModel(
                     newShoppingItems = generated.shoppingItems,
                 )
                 saveResult.onSuccess {
+                    val left = quotaManager.consumeUse()
                     _aiPlanSummary.value = generated.summaryTip.takeIf { it.isNotBlank() }
                     _estimatedSavings.value = generated.estimatedSavingsFromPantry
                     _selectedDayIndex.value = generated.meals.minOfOrNull { it.dayIndex } ?: 0
                     _aiState.value = AiTaskState.Idle
                     _snackbarMessage.value =
-                        "Menú listo: ${generated.meals.size} platos y ${generated.shoppingItems.size} productos en tu lista."
+                        "Menú listo: ${generated.meals.size} platos · Usos IA hoy: $left/${DailyAiQuotaManager.MAX_DAILY_USES}"
                 }.onFailure { err ->
                     _aiState.value = AiTaskState.Error(
                         err.localizedMessage ?: "No se pudo guardar el menú en la nube."
@@ -207,17 +223,30 @@ class PlatoViewModel(
 
     fun swapMealWithAi(meal: PlannedMeal) {
         if (meal.id.isBlank() || _aiState.value is AiTaskState.SwappingMeal) return
+        if (!quotaManager.hasRemainingUses()) {
+            _aiState.value = AiTaskState.Error(
+                "Has agotado tus ${DailyAiQuotaManager.MAX_DAILY_USES} usos diarios gratuitos de IA. Se reinician mañana a las 00:00."
+            )
+            return
+        }
         viewModelScope.launch {
             _aiState.value = AiTaskState.SwappingMeal(meal.id)
             try {
                 val prefs = currentPreferences()
                 val pantry = currentPantry()
                 val existingTitles = currentMeals().map { it.title }
-                val replacement = aiRepository.swapSingleMeal(meal, prefs, pantry, existingTitles)
+                val replacement = aiRepository.swapSingleMeal(
+                    currentMeal = meal,
+                    prefs = prefs,
+                    pantryItems = pantry,
+                    existingTitles = existingTitles,
+                    allowOfflineFallback = false,
+                )
                 val saveResult = repository.replaceSingleMeal(currentUserId, meal.id, replacement)
                 saveResult.onSuccess {
+                    val left = quotaManager.consumeUse()
                     _aiState.value = AiTaskState.Idle
-                    _snackbarMessage.value = "Nuevo plato: ${replacement.title}"
+                    _snackbarMessage.value = "Nuevo plato: ${replacement.title} · Usos hoy: $left/${DailyAiQuotaManager.MAX_DAILY_USES}"
                 }.onFailure { err ->
                     _aiState.value = AiTaskState.Error(
                         err.localizedMessage ?: "No se pudo actualizar el plato."
@@ -241,10 +270,21 @@ class PlatoViewModel(
             return
         }
         if (_aiState.value is AiTaskState.GeneratingPantryRecipe) return
+        if (!quotaManager.hasRemainingUses()) {
+            _aiState.value = AiTaskState.Error(
+                "Has agotado tus ${DailyAiQuotaManager.MAX_DAILY_USES} usos diarios gratuitos de IA. Se reinician mañana a las 00:00."
+            )
+            return
+        }
         viewModelScope.launch {
             _aiState.value = AiTaskState.GeneratingPantryRecipe
             try {
-                val recipe = aiRepository.generatePantryRecipe(currentPreferences(), pantry)
+                val recipe = aiRepository.generatePantryRecipe(
+                    prefs = currentPreferences(),
+                    pantryItems = pantry,
+                    allowOfflineFallback = false,
+                )
+                quotaManager.consumeUse()
                 _pantrySuggestedRecipe.value = recipe
                 _aiState.value = AiTaskState.Idle
             } catch (e: CancellationException) {
@@ -287,11 +327,16 @@ class PlatoViewModel(
 
     fun updatePreferredSupermarket(supermarket: String) {
         val clean = supermarket.trim().take(60)
-        if (clean.isBlank()) return
         val updated = currentPreferences().copy(preferredSupermarket = clean)
         viewModelScope.launch {
             repository.savePreferences(currentUserId, updated)
-                .onSuccess { _snackbarMessage.value = "Supermercado: $clean" }
+                .onSuccess {
+                    _snackbarMessage.value = if (clean.isBlank()) {
+                        "Supermercado: Sin preferencia"
+                    } else {
+                        "Supermercados: $clean"
+                    }
+                }
                 .onFailure { err ->
                     _snackbarMessage.value = err.localizedMessage ?: "No se pudo cambiar el supermercado."
                 }
@@ -303,7 +348,7 @@ class PlatoViewModel(
         quantity: String,
         category: String,
         price: Double,
-        supermarket: String = currentPreferences().preferredSupermarket,
+        supermarket: String = currentPreferences().selectedSupermarketsList().firstOrNull().orEmpty(),
     ) {
         viewModelScope.launch {
             repository.addShoppingItem(currentUserId, name, quantity, category, price, supermarket)

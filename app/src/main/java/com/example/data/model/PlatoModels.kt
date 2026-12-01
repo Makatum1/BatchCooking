@@ -25,7 +25,7 @@ data class UserPreferences(
     val allergies: List<String> = emptyList(),
     val dislikes: List<String> = emptyList(),
     val appliances: List<String> = listOf("Horno", "Microondas"),
-    val preferredSupermarket: String = "Mercadona",
+    val preferredSupermarket: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -34,6 +34,16 @@ data class UserPreferences(
         "MXN" -> "MX$"
         else -> "€"
     }
+
+    fun selectedSupermarketsList(): List<String> =
+        preferredSupermarket
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+    fun formattedSupermarkets(): String =
+        selectedSupermarketsList().takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Sin preferencia"
 }
 
 @Keep

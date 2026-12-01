@@ -28,7 +28,7 @@ import kotlinx.coroutines.tasks.await
 class PlatoFirestoreRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
-) {
+) : PlatoDataRepository {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -52,7 +52,7 @@ class PlatoFirestoreRepository(
 
     // --- Real-time Observers ---
 
-    fun observePreferences(userId: String): Flow<UserPreferences?> = flow {
+    override fun observePreferences(userId: String): Flow<UserPreferences?> = flow {
         require(userId.isNotBlank()) { "userId must not be blank" }
         val path = "users/$userId"
         emitAll(
@@ -75,7 +75,7 @@ class PlatoFirestoreRepository(
         )
     }
 
-    fun observeMeals(userId: String): Flow<List<PlannedMeal>> = flow {
+    override fun observeMeals(userId: String): Flow<List<PlannedMeal>> = flow {
         require(userId.isNotBlank()) { "userId must not be blank" }
         val path = "users/$userId/meals"
         emitAll(
@@ -94,7 +94,7 @@ class PlatoFirestoreRepository(
         )
     }
 
-    fun observeShoppingItems(userId: String): Flow<List<ShoppingItem>> = flow {
+    override fun observeShoppingItems(userId: String): Flow<List<ShoppingItem>> = flow {
         require(userId.isNotBlank()) { "userId must not be blank" }
         val path = "users/$userId/shopping_items"
         emitAll(
@@ -113,7 +113,7 @@ class PlatoFirestoreRepository(
         )
     }
 
-    fun observePantryItems(userId: String): Flow<List<PantryItem>> = flow {
+    override fun observePantryItems(userId: String): Flow<List<PantryItem>> = flow {
         require(userId.isNotBlank()) { "userId must not be blank" }
         val path = "users/$userId/pantry_items"
         emitAll(
@@ -132,7 +132,7 @@ class PlatoFirestoreRepository(
         )
     }
 
-    fun observeFavorites(userId: String): Flow<List<SavedRecipe>> = flow {
+    override fun observeFavorites(userId: String): Flow<List<SavedRecipe>> = flow {
         require(userId.isNotBlank()) { "userId must not be blank" }
         val path = "users/$userId/favorites"
         emitAll(
@@ -169,7 +169,7 @@ class PlatoFirestoreRepository(
 
     // --- Mutations (Always return Result<T>) ---
 
-    suspend fun savePreferences(userId: String, prefs: UserPreferences): Result<Unit> {
+    override suspend fun savePreferences(userId: String, prefs: UserPreferences): Result<Unit> {
         val path = "users/$userId"
         return try {
             val uid = requireUserId(userId)
@@ -199,7 +199,7 @@ class PlatoFirestoreRepository(
                     "allergies" to sanitizedAllergies,
                     "dislikes" to sanitizedDislikes,
                     "appliances" to sanitizedAppliances,
-                    "preferredSupermarket" to prefs.preferredSupermarket.trim().ifBlank { "Mercadona" }.take(60),
+                    "preferredSupermarket" to prefs.preferredSupermarket.trim().take(60),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 docRef.update(updatePayload).await()
@@ -220,7 +220,7 @@ class PlatoFirestoreRepository(
                     "allergies" to sanitizedAllergies,
                     "dislikes" to sanitizedDislikes,
                     "appliances" to sanitizedAppliances,
-                    "preferredSupermarket" to prefs.preferredSupermarket.trim().ifBlank { "Mercadona" }.take(60),
+                    "preferredSupermarket" to prefs.preferredSupermarket.trim().take(60),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -235,7 +235,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun replaceMealPlanAndShoppingList(
+    override suspend fun replaceMealPlanAndShoppingList(
         userId: String,
         newMeals: List<PlannedMeal>,
         newShoppingItems: List<ShoppingItem>,
@@ -278,7 +278,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun replaceSingleMeal(
+    override suspend fun replaceSingleMeal(
         userId: String,
         mealId: String,
         newMeal: PlannedMeal,
@@ -318,7 +318,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun toggleMealFavorite(userId: String, meal: PlannedMeal): Result<Unit> {
+    override suspend fun toggleMealFavorite(userId: String, meal: PlannedMeal): Result<Unit> {
         val path = "users/$userId/meals/${meal.id}"
         return try {
             val uid = requireUserId(userId)
@@ -343,7 +343,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun saveRecipeToFavorites(userId: String, meal: PlannedMeal): Result<Unit> {
+    override suspend fun saveRecipeToFavorites(userId: String, meal: PlannedMeal): Result<Unit> {
         val path = "users/$userId/favorites"
         return try {
             val uid = requireUserId(userId)
@@ -377,7 +377,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun deleteFavorite(userId: String, favoriteId: String): Result<Unit> {
+    override suspend fun deleteFavorite(userId: String, favoriteId: String): Result<Unit> {
         val path = "users/$userId/favorites/$favoriteId"
         return try {
             val uid = requireUserId(userId)
@@ -392,13 +392,13 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun addShoppingItem(
+    override suspend fun addShoppingItem(
         userId: String,
         name: String,
         quantity: String,
         category: String,
         estimatedPrice: Double,
-        supermarket: String = "",
+        supermarket: String,
     ): Result<Unit> {
         val path = "users/$userId/shopping_items"
         return try {
@@ -425,7 +425,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun toggleShoppingItem(userId: String, itemId: String, purchased: Boolean): Result<Unit> {
+    override suspend fun toggleShoppingItem(userId: String, itemId: String, purchased: Boolean): Result<Unit> {
         val path = "users/$userId/shopping_items/$itemId"
         return try {
             val uid = requireUserId(userId)
@@ -445,7 +445,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun deleteShoppingItem(userId: String, itemId: String): Result<Unit> {
+    override suspend fun deleteShoppingItem(userId: String, itemId: String): Result<Unit> {
         val path = "users/$userId/shopping_items/$itemId"
         return try {
             val uid = requireUserId(userId)
@@ -460,7 +460,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun clearPurchasedShoppingItems(userId: String, items: List<ShoppingItem>): Result<Unit> {
+    override suspend fun clearPurchasedShoppingItems(userId: String, items: List<ShoppingItem>): Result<Unit> {
         val path = "users/$userId/shopping_items"
         return try {
             val uid = requireUserId(userId)
@@ -480,7 +480,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun movePurchasedToPantry(userId: String, items: List<ShoppingItem>): Result<Unit> {
+    override suspend fun movePurchasedToPantry(userId: String, items: List<ShoppingItem>): Result<Unit> {
         val path = "users/$userId/pantry_items"
         return try {
             val uid = requireUserId(userId)
@@ -512,7 +512,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun addPantryItem(
+    override suspend fun addPantryItem(
         userId: String,
         name: String,
         quantity: String,
@@ -543,7 +543,7 @@ class PlatoFirestoreRepository(
         }
     }
 
-    suspend fun deletePantryItem(userId: String, itemId: String): Result<Unit> {
+    override suspend fun deletePantryItem(userId: String, itemId: String): Result<Unit> {
         val path = "users/$userId/pantry_items/$itemId"
         return try {
             val uid = requireUserId(userId)

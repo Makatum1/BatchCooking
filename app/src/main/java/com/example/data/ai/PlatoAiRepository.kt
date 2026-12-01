@@ -1,6 +1,7 @@
 package com.example.data.ai
 
 import android.util.Log
+import com.example.BuildConfig
 import com.example.data.model.CulinaryOptions
 import com.example.data.model.GeneratedMealPlanResult
 import com.example.data.model.PantryItem
@@ -12,13 +13,19 @@ import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 private const val TAG = "PlatoAiRepository"
 private const val MODEL_NAME = "gemini-3.8-flash"
+private const val GROQ_MODEL_NAME = "llama-3.3-70b-versatile"
+private const val GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 private const val AI_TIMEOUT_MS = 60_000L
 
 class PlatoAiRepository {
@@ -56,6 +63,9 @@ class PlatoAiRepository {
             "category" to Schema.enumeration(
                 values = CulinaryOptions.shoppingCategories,
                 description = "Categoría de pasillo del supermercado"
+            ),
+            "supermarket" to Schema.string(
+                description = "Supermercado recomendado de los elegidos por el usuario (o vacío si no eligió)"
             ),
             "estimatedPrice" to Schema.double(description = "Precio estimado realista en la moneda indicada"),
         )
@@ -99,6 +109,7 @@ class PlatoAiRepository {
     suspend fun generateWeeklyPlan(
         prefs: UserPreferences,
         pantryItems: List<PantryItem>,
+        allowOfflineFallback: Boolean = false,
     ): GeneratedMealPlanResult {
         val slots = prefs.mealSlots.ifEmpty { listOf("Desayuno", "Comida", "Cena") }
         val daysList = CulinaryOptions.dayNames.take(prefs.daysCount.coerceIn(1, 7))
@@ -112,12 +123,18 @@ class PlatoAiRepository {
         val allergiesText = prefs.allergies.ifEmpty { listOf("Ninguna") }.joinToString(", ")
         val dislikesText = prefs.dislikes.ifEmpty { listOf("Ninguno") }.joinToString(", ")
         val appliancesText = prefs.appliances.ifEmpty { listOf("Cocina básica") }.joinToString(", ")
-        val supermarketName = prefs.preferredSupermarket.ifBlank { "Mercadona" }
+        val selectedSupermarkets = prefs.selectedSupermarketsList()
+        val supermarketPromptLine = if (selectedSupermarkets.isEmpty()) {
+            "El usuario no ha predefinido supermercado esta semana; usa ingredientes habituales y precios medios reales."
+        } else {
+            val joined = selectedSupermarkets.joinToString(", ")
+            "Supermercados donde comprará esta semana: $joined. Adapta los ingredientes, formatos de envase y precios estimados a $joined, y asigna en cada producto de shoppingList el campo supermarket con uno de estos ($joined)."
+        }
 
         val prompt = """
             Eres un chef nutricionista y planificador experto en ahorro doméstico en español.
             Diseña un menú semanal realista, delicioso, variado y 100% adaptado a estas condiciones:
-            - Supermercado habitual del usuario: $supermarketName. Adapta los ingredientes, formatos de envase habituales y precios estimados a lo que se suele encontrar en $supermarketName.
+            - $supermarketPromptLine
             - Presupuesto semanal MÁXIMO: ${prefs.weeklyBudget} ${prefs.currency} (la suma de shoppingList.estimatedPrice debe ajustarse a este presupuesto o quedar por debajo).
             - Número de personas (raciones exactas): ${prefs.servings}. Escala todas las cantidades de ingredientes y costes para ${prefs.servings} personas.
             - Días a planificar (${daysList.size} días): ${daysList.joinToString(", ")} (dayIndex de 0 a ${daysList.size - 1}).
@@ -139,19 +156,66 @@ class PlatoAiRepository {
         """.trimIndent()
 
         return try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                weeklyPlanModel.generateContent(prompt)
+            val rawJson = if (hasGroqKey()) {
+                val groqJsonPrompt = """
+                    $prompt
+
+                    Responde EXCLUSIVAMENTE con un objeto JSON válido con esta estructura exacta:
+                    {
+                      "summaryTip": "string",
+                      "estimatedSavingsFromPantry": 0.0,
+                      "meals": [
+                        {
+                          "dayIndex": 0,
+                          "dayName": "Lunes",
+                          "mealType": "Comida",
+                          "title": "string",
+                          "description": "string",
+                          "prepMinutes": 25,
+                          "estimatedCost": 5.0,
+                          "calories": 450,
+                          "proteinGrams": 25,
+                          "carbsGrams": 45,
+                          "fatGrams": 15,
+                          "tags": ["string"],
+                          "ingredients": ["string"],
+                          "steps": ["string"],
+                          "chefTip": "string"
+                        }
+                      ],
+                      "shoppingList": [
+                        {
+                          "name": "string",
+                          "quantity": "string",
+                          "category": "Verduras y Frutas | Carnes y Pescados | Lácteos y Huevos | Despensa y Granos | Congelados | Panadería | Especias y Salsas | Otros",
+                          "supermarket": "string",
+                          "estimatedPrice": 2.0
+                        }
+                      ]
+                    }
+                """.trimIndent()
+                callGroqJson(groqJsonPrompt)
+            } else {
+                val response = withTimeout(AI_TIMEOUT_MS) {
+                    weeklyPlanModel.generateContent(prompt)
+                }
+                response.text
+                    ?: throw IllegalStateException("La IA devolvió una respuesta vacía.")
             }
-            val rawJson = response.text
-                ?: throw IllegalStateException("La IA devolvió una respuesta vacía.")
-            parseWeeklyPlan(rawJson, prefs.servings, supermarketName)
+            parseWeeklyPlan(rawJson, prefs.servings, selectedSupermarkets)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Weekly plan generation timed out", e)
+            if (allowOfflineFallback) {
+                return LocalGuestMealPlanner.generateWeeklyPlan(prefs, pantryItems)
+            }
             throw IllegalStateException("La generación tardó más de 60 segundos. Inténtalo de nuevo.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Weekly plan generation failed", e)
+            if (allowOfflineFallback) {
+                return LocalGuestMealPlanner.generateWeeklyPlan(prefs, pantryItems)
+            }
             throw e
         }
     }
@@ -161,6 +225,7 @@ class PlatoAiRepository {
         prefs: UserPreferences,
         pantryItems: List<PantryItem>,
         existingTitles: List<String>,
+        allowOfflineFallback: Boolean = false,
     ): PlannedMeal {
         val pantryText = pantryItems.joinToString(", ") { it.name }.ifBlank { "Ninguno" }
         val prompt = """
@@ -180,11 +245,15 @@ class PlatoAiRepository {
         """.trimIndent()
 
         return try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                singleMealModel.generateContent(prompt)
+            val rawJson = if (hasGroqKey()) {
+                callGroqJson(singleMealJsonPrompt(prompt))
+            } else {
+                val response = withTimeout(AI_TIMEOUT_MS) {
+                    singleMealModel.generateContent(prompt)
+                }
+                response.text
+                    ?: throw IllegalStateException("La IA no devolvió receta alternativa.")
             }
-            val rawJson = response.text
-                ?: throw IllegalStateException("La IA no devolvió receta alternativa.")
             parseSingleMeal(JSONObject(rawJson), prefs.servings).copy(
                 id = currentMeal.id,
                 dayIndex = currentMeal.dayIndex,
@@ -194,11 +263,17 @@ class PlatoAiRepository {
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Swap meal timed out", e)
+            if (allowOfflineFallback) {
+                return LocalGuestMealPlanner.swapSingleMeal(currentMeal, prefs, existingTitles)
+            }
             throw IllegalStateException("Tiempo de espera agotado al buscar alternativa.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Swap meal failed", e)
+            if (allowOfflineFallback) {
+                return LocalGuestMealPlanner.swapSingleMeal(currentMeal, prefs, existingTitles)
+            }
             throw e
         }
     }
@@ -206,6 +281,7 @@ class PlatoAiRepository {
     suspend fun generatePantryRecipe(
         prefs: UserPreferences,
         pantryItems: List<PantryItem>,
+        allowOfflineFallback: Boolean = false,
     ): PlannedMeal {
         val pantryText = pantryItems.joinToString(", ") { item ->
             if (item.quantity.isNotBlank()) "${item.name} (${item.quantity})" else item.name
@@ -225,22 +301,32 @@ class PlatoAiRepository {
         """.trimIndent()
 
         return try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                singleMealModel.generateContent(prompt)
+            val rawJson = if (hasGroqKey()) {
+                callGroqJson(singleMealJsonPrompt(prompt))
+            } else {
+                val response = withTimeout(AI_TIMEOUT_MS) {
+                    singleMealModel.generateContent(prompt)
+                }
+                response.text
+                    ?: throw IllegalStateException("La IA no devolvió receta.")
             }
-            val rawJson = response.text
-                ?: throw IllegalStateException("La IA no devolvió receta.")
             parseSingleMeal(JSONObject(rawJson), prefs.servings).copy(
                 dayName = "Aprovechamiento",
                 mealType = "Con tu despensa",
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Pantry recipe timed out", e)
+            if (allowOfflineFallback) {
+                return LocalGuestMealPlanner.generatePantryRecipe(prefs, pantryItems)
+            }
             throw IllegalStateException("Tiempo de espera agotado al crear la receta.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Pantry recipe failed", e)
+            if (allowOfflineFallback) {
+                return LocalGuestMealPlanner.generatePantryRecipe(prefs, pantryItems)
+            }
             throw e
         }
     }
@@ -248,7 +334,7 @@ class PlatoAiRepository {
     private fun parseWeeklyPlan(
         rawJson: String,
         servings: Int,
-        supermarketName: String,
+        selectedSupermarkets: List<String>,
     ): GeneratedMealPlanResult {
         val root = JSONObject(rawJson)
         val summaryTip = root.optString("summaryTip", "").take(300)
@@ -268,11 +354,14 @@ class PlatoAiRepository {
                 val validCategory = CulinaryOptions.shoppingCategories.firstOrNull {
                     it.equals(rawCategory, ignoreCase = true)
                 } ?: "Otros"
+                val itemMarket = obj.optString("supermarket", "").trim()
+                    .takeIf { it.isNotBlank() }
+                    ?: selectedSupermarkets.firstOrNull().orEmpty()
                 ShoppingItem(
                     name = name,
                     quantity = obj.optString("quantity", "1 ud").trim().take(60),
                     category = validCategory,
-                    supermarket = supermarketName.take(60),
+                    supermarket = itemMarket.take(60),
                     estimatedPrice = obj.optDouble("estimatedPrice", 1.5).coerceIn(0.0, 500.0),
                     purchased = false,
                     fromPlan = true,
@@ -334,6 +423,101 @@ class PlatoAiRepository {
         val count = minOf(length(), maxItems)
         return (0 until count).mapNotNull { i ->
             optString(i, "").trim().takeIf { it.isNotBlank() }
+        }
+    }
+
+    private fun hasGroqKey(): Boolean {
+        val key = BuildConfig.GROQ_API_KEY.trim()
+        return key.isNotBlank() && key != "MY_GROQ_API_KEY"
+    }
+
+    private fun singleMealJsonPrompt(basePrompt: String): String = """
+        $basePrompt
+
+        Responde EXCLUSIVAMENTE con un objeto JSON válido con esta estructura:
+        {
+          "dayIndex": 0,
+          "dayName": "string",
+          "mealType": "string",
+          "title": "string",
+          "description": "string",
+          "prepMinutes": 25,
+          "estimatedCost": 5.0,
+          "calories": 450,
+          "proteinGrams": 25,
+          "carbsGrams": 45,
+          "fatGrams": 15,
+          "tags": ["string"],
+          "ingredients": ["string"],
+          "steps": ["string"],
+          "chefTip": "string"
+        }
+    """.trimIndent()
+
+    private suspend fun callGroqJson(prompt: String): String = withTimeout(AI_TIMEOUT_MS) {
+        withContext(Dispatchers.IO) {
+            val apiKey = BuildConfig.GROQ_API_KEY.trim()
+            val url = URL(GROQ_ENDPOINT)
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 20_000
+                readTimeout = 55_000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $apiKey")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+
+            val body = JSONObject().apply {
+                put("model", GROQ_MODEL_NAME)
+                put("temperature", 0.7)
+                put("response_format", JSONObject().put("type", "json_object"))
+                put(
+                    "messages",
+                    JSONArray().apply {
+                        put(
+                            JSONObject()
+                                .put("role", "system")
+                                .put("content", "Eres un asistente culinario en español. Responde siempre con JSON válido.")
+                        )
+                        put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("content", prompt)
+                        )
+                    }
+                )
+            }
+
+            conn.outputStream.use { os ->
+                os.write(body.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            val code = conn.responseCode
+            val responseText = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+                .orEmpty()
+            conn.disconnect()
+
+            if (code == 429) {
+                throw IllegalStateException("Se ha agotado el límite gratuito de tokens en Groq. Inténtalo más tarde o mañana.")
+            }
+            if (code !in 200..299) {
+                throw IllegalStateException("Error de Groq ($code). Verifica tu conexión o clave.")
+            }
+
+            val json = JSONObject(responseText)
+            val content = json.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                ?.trim()
+                .orEmpty()
+
+            if (content.isBlank()) {
+                throw IllegalStateException("Groq devolvió una respuesta vacía.")
+            }
+            content
         }
     }
 }

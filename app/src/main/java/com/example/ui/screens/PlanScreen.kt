@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,11 +29,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storefront
@@ -43,16 +49,21 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,6 +87,7 @@ import com.example.data.model.UserPreferences
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.DataUiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlanScreen(
     preferences: UserPreferences,
@@ -85,8 +97,10 @@ fun PlanScreen(
     aiState: AiTaskState,
     aiPlanSummary: String?,
     estimatedSavings: Double,
+    remainingAiUses: Int = 3,
+    maxDailyAiUses: Int = 3,
     onSelectDay: (Int) -> Unit,
-    onGeneratePlan: () -> Unit,
+    onGeneratePlan: (UserPreferences) -> Unit,
     onSwapMeal: (PlannedMeal) -> Unit,
     onToggleFavorite: (PlannedMeal) -> Unit,
     onOpenRecipe: (PlannedMeal) -> Unit,
@@ -96,9 +110,37 @@ fun PlanScreen(
     var showNewPlanDialog by remember { mutableStateOf(false) }
 
     val meals = (mealsState as? DataUiState.Success)?.data ?: emptyList()
+    var showQuickAdjustments by remember(meals.isEmpty()) { mutableStateOf(meals.isEmpty()) }
+
+    var quickDays by remember { mutableIntStateOf(preferences.daysCount) }
+    var quickServings by remember { mutableIntStateOf(preferences.servings) }
+    var quickBudget by remember { mutableDoubleStateOf(preferences.weeklyBudget) }
+    var quickMealSlots by remember { mutableStateOf(preferences.mealSlots) }
+    var quickSupermarkets by remember { mutableStateOf(preferences.selectedSupermarketsList()) }
+    var quickDietType by remember { mutableStateOf(preferences.dietType) }
+    var customSupermarketInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(preferences) {
+        quickDays = preferences.daysCount
+        quickServings = preferences.servings
+        quickBudget = preferences.weeklyBudget
+        quickMealSlots = preferences.mealSlots
+        quickSupermarkets = preferences.selectedSupermarketsList()
+        quickDietType = preferences.dietType
+    }
+
+    fun buildQuickPreferences(): UserPreferences = preferences.copy(
+        daysCount = quickDays.coerceIn(1, 7),
+        servings = quickServings.coerceIn(1, 12),
+        weeklyBudget = quickBudget.coerceIn(10.0, 2000.0),
+        mealSlots = quickMealSlots.ifEmpty { listOf("Comida", "Cena") },
+        preferredSupermarket = quickSupermarkets.joinToString(", ").take(60),
+        dietType = quickDietType.ifBlank { "Mediterránea" },
+    )
+
     val dayMeals = meals.filter { it.dayIndex == selectedDayIndex }
     val currency = preferences.currencySymbol()
-    val supermarket = preferences.preferredSupermarket.ifBlank { "Mercadona" }
+    val supermarket = quickSupermarkets.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Sin preferencia"
     val estimatedPlanCost = if (shoppingItems.isNotEmpty()) {
         shoppingItems.sumOf { it.estimatedPrice }
     } else {
@@ -109,6 +151,7 @@ fun PlanScreen(
         .coerceIn(0f, 1f)
     val isOverBudget = estimatedPlanCost > preferences.weeklyBudget
     val isGenerating = aiState is AiTaskState.GeneratingPlan
+    val hasAiQuota = remainingAiUses > 0
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -180,7 +223,7 @@ fun PlanScreen(
                                     }
                                 }
                                 Surface(
-                                    onClick = onOpenProfile,
+                                    onClick = { showQuickAdjustments = !showQuickAdjustments },
                                     color = Color.White.copy(alpha = 0.24f),
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier.testTag("plan_edit_preferences_chip"),
@@ -222,10 +265,266 @@ fun PlanScreen(
                                         modifier = Modifier.size(15.dp),
                                     )
                                     Text(
-                                        text = "$supermarket · ${preferences.daysCount} días · ${"%.0f".format(preferences.weeklyBudget)}$currency",
+                                        text = "$supermarket · $quickDays días · ${"%.0f".format(quickBudget)}$currency",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = Color.White.copy(alpha = 0.92f),
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick Weekly Settings Card (Days, Supermarkets, Budget, Servings, Diet)
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showQuickAdjustments = !showQuickAdjustments },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ajustes rápidos de esta semana",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = "$quickDays días · $quickServings pers. · $supermarket · IA hoy: $remainingAiUses/$maxDailyAiUses",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (hasAiQuota) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showQuickAdjustments) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (showQuickAdjustments) "Ocultar ajustes" else "Mostrar ajustes",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+
+                        AnimatedVisibility(visible = showQuickAdjustments) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                // Days
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "¿Cuántos días quieres planificar?",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items((1..7).toList()) { dayCount ->
+                                            FilterChip(
+                                                selected = quickDays == dayCount,
+                                                onClick = { quickDays = dayCount },
+                                                label = { Text(if (dayCount == 1) "1 día" else "$dayCount días") },
+                                                modifier = Modifier.testTag("plan_days_chip_$dayCount"),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Servings & Budget
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            IconButton(
+                                                onClick = { if (quickServings > 1) quickServings-- },
+                                                modifier = Modifier.size(34.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.Remove, contentDescription = "Menos personas", modifier = Modifier.size(18.dp))
+                                            }
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text("$quickServings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                Text("pers.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            IconButton(
+                                                onClick = { if (quickServings < 12) quickServings++ },
+                                                modifier = Modifier.size(34.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = "Más personas", modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.weight(1.2f),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            IconButton(
+                                                onClick = { if (quickBudget >= 20.0) quickBudget -= 5.0 },
+                                                modifier = Modifier.size(34.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.Remove, contentDescription = "Menos presupuesto", modifier = Modifier.size(18.dp))
+                                            }
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text("${"%.0f".format(quickBudget)}$currency", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                Text("presupuesto", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            IconButton(
+                                                onClick = { if (quickBudget <= 1990.0) quickBudget += 5.0 },
+                                                modifier = Modifier.size(34.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = "Más presupuesto", modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Meal slots
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Comidas del día",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        CulinaryOptions.allMealSlots.forEach { slot ->
+                                            val selected = slot in quickMealSlots
+                                            FilterChip(
+                                                selected = selected,
+                                                onClick = {
+                                                    if (selected && quickMealSlots.size > 1) {
+                                                        quickMealSlots = quickMealSlots - slot
+                                                    } else if (!selected) {
+                                                        quickMealSlots = quickMealSlots + slot
+                                                    }
+                                                },
+                                                label = { Text(slot) },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Multi-select Supermarkets (not predefined)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "¿Dónde quieres comprar esta semana? (elige uno o varios)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    val allMarkets = (CulinaryOptions.supermarkets + quickSupermarkets).distinct()
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        allMarkets.forEach { market ->
+                                            val isSelected = quickSupermarkets.any { it.equals(market, ignoreCase = true) }
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    quickSupermarkets = if (isSelected) {
+                                                        quickSupermarkets.filterNot { it.equals(market, ignoreCase = true) }
+                                                    } else {
+                                                        quickSupermarkets + market
+                                                    }
+                                                },
+                                                label = { Text(market) },
+                                                modifier = Modifier.testTag("plan_supermarket_$market"),
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = customSupermarketInput,
+                                            onValueChange = { customSupermarketInput = it },
+                                            label = { Text("Otro supermercado") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                val clean = customSupermarketInput.trim().take(30)
+                                                if (clean.isNotBlank() && quickSupermarkets.none { it.equals(clean, ignoreCase = true) }) {
+                                                    quickSupermarkets = quickSupermarkets + clean
+                                                    customSupermarketInput = ""
+                                                }
+                                            },
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = "Añadir supermercado")
+                                        }
+                                    }
+                                }
+
+                                // Diet quick selector
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Tipo de dieta",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(CulinaryOptions.dietTypes) { diet ->
+                                            FilterChip(
+                                                selected = quickDietType == diet,
+                                                onClick = { quickDietType = diet },
+                                                label = { Text(diet) },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onOpenProfile,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp),
+                                    ) {
+                                        Text("Más filtros")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            showQuickAdjustments = false
+                                            onGeneratePlan(buildQuickPreferences())
+                                        },
+                                        enabled = !isGenerating && hasAiQuota,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1.3f)
+                                            .height(48.dp)
+                                            .testTag("plan_quick_generate_button"),
+                                    ) {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (hasAiQuota) "Generar plan ($remainingAiUses/$maxDailyAiUses)" else "Sin usos hoy")
+                                    }
                                 }
                             }
                         }
@@ -431,10 +730,13 @@ fun PlanScreen(
                     if (meals.isEmpty()) {
                         item {
                             EmptyPlanCard(
-                                preferences = preferences,
-                                isGenerating = isGenerating,
+                                preferences = buildQuickPreferences(),
+                                isGenerating = isGenerating || !hasAiQuota,
                                 onConfigureProfile = onOpenProfile,
-                                onGeneratePlan = onGeneratePlan,
+                                onGeneratePlan = {
+                                    showQuickAdjustments = false
+                                    onGeneratePlan(buildQuickPreferences())
+                                },
                             )
                         }
                     } else {
@@ -572,16 +874,19 @@ fun PlanScreen(
         // Floating Action Button: "Nuevo Plan"
         ExtendedFloatingActionButton(
             onClick = {
-                if (!isGenerating) {
+                if (!isGenerating && hasAiQuota) {
                     if (meals.isEmpty()) {
-                        onGeneratePlan()
+                        showQuickAdjustments = false
+                        onGeneratePlan(buildQuickPreferences())
                     } else {
                         showNewPlanDialog = true
                     }
+                } else if (!hasAiQuota) {
+                    onGeneratePlan(buildQuickPreferences())
                 }
             },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = if (hasAiQuota) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = if (hasAiQuota) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(18.dp)
@@ -602,7 +907,11 @@ fun PlanScreen(
             },
             text = {
                 Text(
-                    text = if (isGenerating) "Generando…" else "Nuevo Plan",
+                    text = when {
+                        isGenerating -> "Generando…"
+                        !hasAiQuota -> "0/$maxDailyAiUses hoy (00:00)"
+                        else -> "Nuevo Plan ($remainingAiUses/$maxDailyAiUses)"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                 )
             },
@@ -629,15 +938,15 @@ fun PlanScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "• ${preferences.daysCount} días · ${preferences.servings} personas",
+                                text = "• $quickDays días · $quickServings personas",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                text = "• Presupuesto: ${"%.0f".format(preferences.weeklyBudget)}$currency · Súper: $supermarket",
+                                text = "• Presupuesto: ${"%.0f".format(quickBudget)}$currency · Súper: $supermarket",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                text = "• Dieta: ${preferences.dietType}",
+                                text = "• Dieta: $quickDietType",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -648,7 +957,8 @@ fun PlanScreen(
                 Button(
                     onClick = {
                         showNewPlanDialog = false
-                        onGeneratePlan()
+                        showQuickAdjustments = false
+                        onGeneratePlan(buildQuickPreferences())
                     },
                     modifier = Modifier.testTag("confirm_new_plan_button"),
                 ) {
@@ -660,10 +970,10 @@ fun PlanScreen(
                     TextButton(
                         onClick = {
                             showNewPlanDialog = false
-                            onOpenProfile()
+                            showQuickAdjustments = true
                         }
                     ) {
-                        Text("Ajustar perfil")
+                        Text("Editar ajustes")
                     }
                     TextButton(onClick = { showNewPlanDialog = false }) {
                         Text("Cancelar")
@@ -880,7 +1190,7 @@ private fun EmptyPlanCard(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "• Dieta: ${preferences.dietType} · Súper: ${preferences.preferredSupermarket.ifBlank { "Mercadona" }}",
+                        text = "• Dieta: ${preferences.dietType} · Súper: ${preferences.formattedSupermarkets()}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (preferences.allergies.isNotEmpty()) {

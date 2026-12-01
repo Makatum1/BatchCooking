@@ -79,7 +79,8 @@ fun ShoppingScreen(
     val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
     val currency = preferences.currencySymbol()
-    val activeSupermarket = preferences.preferredSupermarket.ifBlank { "Mercadona" }
+    val selectedSupermarkets = preferences.selectedSupermarketsList()
+    val activeSupermarket = preferences.formattedSupermarkets()
     val items = (shoppingState as? DataUiState.Success)?.data ?: emptyList()
     val totalCount = items.size
     val purchasedCount = items.count { it.purchased }
@@ -142,17 +143,25 @@ fun ShoppingScreen(
                 }
             }
 
-            // Quick Supermarket Selector Strip
+            // Quick Supermarket Selector Strip (Multi-select)
             item {
-                val supermarketChoices = (CulinaryOptions.supermarkets + activeSupermarket).distinct()
+                val supermarketChoices = (CulinaryOptions.supermarkets + selectedSupermarkets).distinct()
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     items(supermarketChoices) { market ->
+                        val isSelected = selectedSupermarkets.any { it.equals(market, ignoreCase = true) }
                         FilterChip(
-                            selected = activeSupermarket.equals(market, ignoreCase = true),
-                            onClick = { onSelectSupermarket(market) },
+                            selected = isSelected,
+                            onClick = {
+                                val nextList = if (isSelected) {
+                                    selectedSupermarkets.filterNot { it.equals(market, ignoreCase = true) }
+                                } else {
+                                    selectedSupermarkets + market
+                                }
+                                onSelectSupermarket(nextList.joinToString(", ").take(60))
+                            },
                             label = { Text(market) },
                             modifier = Modifier.testTag("supermarket_chip_$market"),
                         )
@@ -362,7 +371,7 @@ fun ShoppingScreen(
     if (showAddDialog) {
         AddShoppingItemDialog(
             currencySymbol = currency,
-            defaultSupermarket = activeSupermarket,
+            defaultSupermarket = selectedSupermarkets.firstOrNull().orEmpty(),
             onDismiss = { showAddDialog = false },
             onAdd = { name, qty, cat, price, market ->
                 onAddItem(name, qty, cat, price, market)

@@ -68,6 +68,8 @@ fun PantryScreen(
     favoritesCount: Int,
     estimatedPlanCost: Double,
     aiState: AiTaskState,
+    remainingAiUses: Int = 3,
+    maxDailyAiUses: Int = 3,
     onAddPantryItem: (name: String, quantity: String, category: String) -> Unit,
     onDeletePantryItem: (String) -> Unit,
     onGeneratePantryRecipe: () -> Unit,
@@ -165,7 +167,7 @@ fun PantryScreen(
                         )
                         Button(
                             onClick = onGeneratePantryRecipe,
-                            enabled = pantryItems.isNotEmpty() && aiState !is AiTaskState.GeneratingPantryRecipe,
+                            enabled = pantryItems.isNotEmpty() && aiState !is AiTaskState.GeneratingPantryRecipe && remainingAiUses > 0,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.secondary,
                                 contentColor = MaterialTheme.colorScheme.onSecondary,
@@ -191,7 +193,13 @@ fun PantryScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.pantry_suggest_recipe))
+                                Text(
+                                    if (remainingAiUses > 0) {
+                                        "${stringResource(R.string.pantry_suggest_recipe)} ($remainingAiUses/$maxDailyAiUses)"
+                                    } else {
+                                        "Sin usos hoy · Reinicia a las 00:00"
+                                    }
+                                )
                             }
                         }
                     }

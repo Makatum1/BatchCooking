@@ -68,6 +68,7 @@ import kotlin.math.roundToInt
 fun ProfileScreen(
     preferences: UserPreferences,
     userEmail: String?,
+    isGuest: Boolean = false,
     favoritesState: DataUiState<List<SavedRecipe>>,
     aiState: AiTaskState,
     onSavePreferences: (UserPreferences) -> Unit,
@@ -89,7 +90,7 @@ fun ProfileScreen(
     var allergies by remember { mutableStateOf(preferences.allergies) }
     var dislikes by remember { mutableStateOf(preferences.dislikes) }
     var appliances by remember { mutableStateOf(preferences.appliances) }
-    var preferredSupermarket by remember { mutableStateOf(preferences.preferredSupermarket.ifBlank { "Mercadona" }) }
+    var selectedSupermarkets by remember { mutableStateOf(preferences.selectedSupermarketsList()) }
 
     var customAllergyInput by remember { mutableStateOf("") }
     var customDislikeInput by remember { mutableStateOf("") }
@@ -109,7 +110,7 @@ fun ProfileScreen(
         allergies = preferences.allergies
         dislikes = preferences.dislikes
         appliances = preferences.appliances
-        preferredSupermarket = preferences.preferredSupermarket.ifBlank { "Mercadona" }
+        selectedSupermarkets = preferences.selectedSupermarketsList()
     }
 
     fun buildUpdatedPrefs(): UserPreferences = preferences.copy(
@@ -126,7 +127,7 @@ fun ProfileScreen(
         allergies = allergies,
         dislikes = dislikes,
         appliances = appliances,
-        preferredSupermarket = preferredSupermarket.trim().ifBlank { "Mercadona" },
+        preferredSupermarket = selectedSupermarkets.joinToString(", ").take(60),
     )
 
     val currencySymbol = when (currency) {
@@ -270,11 +271,11 @@ fun ProfileScreen(
             }
         }
 
-        // 1b. Preferred Supermarket
+        // 1b. Preferred Supermarkets (Multi-select)
         item {
-            SectionCard(title = "Supermercado habitual") {
+            SectionCard(title = "Supermercados habituales") {
                 Text(
-                    text = "Ajustaremos precios estimados y formatos de compra a tu supermercado favorito.",
+                    text = "Elige uno o varios supermercados para adaptar los precios y formatos de tu compra (no hay ninguno predefinido).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -282,13 +283,20 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    val allSupermarkets = (CulinaryOptions.supermarkets + preferredSupermarket)
+                    val allSupermarkets = (CulinaryOptions.supermarkets + selectedSupermarkets)
                         .filter { it.isNotBlank() }
                         .distinct()
                     allSupermarkets.forEach { market ->
+                        val isSelected = selectedSupermarkets.any { it.equals(market, ignoreCase = true) }
                         FilterChip(
-                            selected = preferredSupermarket.equals(market, ignoreCase = true),
-                            onClick = { preferredSupermarket = market },
+                            selected = isSelected,
+                            onClick = {
+                                selectedSupermarkets = if (isSelected) {
+                                    selectedSupermarkets.filterNot { it.equals(market, ignoreCase = true) }
+                                } else {
+                                    selectedSupermarkets + market
+                                }
+                            },
                             label = { Text(market) },
                             modifier = Modifier.testTag("profile_supermarket_$market"),
                         )
@@ -309,9 +317,9 @@ fun ProfileScreen(
                     )
                     Button(
                         onClick = {
-                            val clean = customSupermarketInput.trim().take(60)
-                            if (clean.isNotBlank()) {
-                                preferredSupermarket = clean
+                            val clean = customSupermarketInput.trim().take(30)
+                            if (clean.isNotBlank() && selectedSupermarkets.none { it.equals(clean, ignoreCase = true) }) {
+                                selectedSupermarkets = selectedSupermarkets + clean
                                 customSupermarketInput = ""
                             }
                         },
@@ -645,10 +653,16 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = preferences.displayName.ifBlank { "Cuenta conectada" },
+                            text = if (isGuest) "Modo Invitado" else preferences.displayName.ifBlank { "Cuenta conectada" },
                             style = MaterialTheme.typography.titleSmall,
                         )
-                        if (!userEmail.isNullOrBlank()) {
+                        if (isGuest) {
+                            Text(
+                                text = "Guardado local en este dispositivo · IA gratuita",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else if (!userEmail.isNullOrBlank()) {
                             Text(
                                 text = userEmail,
                                 style = MaterialTheme.typography.bodySmall,
@@ -669,7 +683,7 @@ fun ProfileScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.profile_sign_out))
+                        Text(if (isGuest) "Salir" else stringResource(R.string.profile_sign_out))
                     }
                 }
             }

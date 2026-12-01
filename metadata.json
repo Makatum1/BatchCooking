@@ -1,6 +1,1 @@
-{
-  "name": "PlatoPro",
-  "description": "Planificador semanal de comidas con IA, lista de la compra inteligente, despensa y recetas personalizadas según presupuesto, personas, dieta y alergias.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
+{"name":"PlatoPro","description":"Planificador semanal de comidas con IA, lista de la compra inteligente, despensa y recetas personalizadas según presupuesto, personas, dieta y alergias.","requestFramePermissions":[],"majorCapabilities":["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]}
