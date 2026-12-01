@@ -76,13 +76,13 @@ class PlatoLocalRepository(context: Context) : PlatoDataRepository {
 
     override suspend fun replaceSingleMeal(
         userId: String,
-        oldMealId: String,
-        replacement: PlannedMeal,
+        mealId: String,
+        newMeal: PlannedMeal,
     ): Result<Unit> = runCatching {
         synchronized(lock) {
             val updated = mealsFlow.value.map { existing ->
-                if (existing.id == oldMealId) {
-                    replacement.copy(id = oldMealId, userId = userId)
+                if (existing.id == mealId) {
+                    newMeal.copy(id = mealId, userId = userId)
                 } else {
                     existing
                 }

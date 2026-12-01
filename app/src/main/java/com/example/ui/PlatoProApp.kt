@@ -184,7 +184,6 @@ private fun AuthenticatedPlatoApp(
                     quotaManager = DailyAiQuotaManager(app),
                     currentUserId = currentUserId,
                     defaultDisplayName = userDisplayName,
-                    isGuestMode = isGuest,
                 )
             }
         }

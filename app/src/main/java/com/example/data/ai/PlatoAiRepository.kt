@@ -109,7 +109,6 @@ class PlatoAiRepository {
     suspend fun generateWeeklyPlan(
         prefs: UserPreferences,
         pantryItems: List<PantryItem>,
-        allowOfflineFallback: Boolean = false,
     ): GeneratedMealPlanResult {
         val slots = prefs.mealSlots.ifEmpty { listOf("Desayuno", "Comida", "Cena") }
         val daysList = CulinaryOptions.dayNames.take(prefs.daysCount.coerceIn(1, 7))
@@ -205,17 +204,11 @@ class PlatoAiRepository {
             parseWeeklyPlan(rawJson, prefs.servings, selectedSupermarkets)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Weekly plan generation timed out", e)
-            if (allowOfflineFallback) {
-                return LocalGuestMealPlanner.generateWeeklyPlan(prefs, pantryItems)
-            }
             throw IllegalStateException("La generación tardó más de 60 segundos. Inténtalo de nuevo.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Weekly plan generation failed", e)
-            if (allowOfflineFallback) {
-                return LocalGuestMealPlanner.generateWeeklyPlan(prefs, pantryItems)
-            }
             throw e
         }
     }
@@ -225,7 +218,6 @@ class PlatoAiRepository {
         prefs: UserPreferences,
         pantryItems: List<PantryItem>,
         existingTitles: List<String>,
-        allowOfflineFallback: Boolean = false,
     ): PlannedMeal {
         val pantryText = pantryItems.joinToString(", ") { it.name }.ifBlank { "Ninguno" }
         val prompt = """
@@ -263,17 +255,11 @@ class PlatoAiRepository {
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Swap meal timed out", e)
-            if (allowOfflineFallback) {
-                return LocalGuestMealPlanner.swapSingleMeal(currentMeal, prefs, existingTitles)
-            }
             throw IllegalStateException("Tiempo de espera agotado al buscar alternativa.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Swap meal failed", e)
-            if (allowOfflineFallback) {
-                return LocalGuestMealPlanner.swapSingleMeal(currentMeal, prefs, existingTitles)
-            }
             throw e
         }
     }
@@ -281,7 +267,6 @@ class PlatoAiRepository {
     suspend fun generatePantryRecipe(
         prefs: UserPreferences,
         pantryItems: List<PantryItem>,
-        allowOfflineFallback: Boolean = false,
     ): PlannedMeal {
         val pantryText = pantryItems.joinToString(", ") { item ->
             if (item.quantity.isNotBlank()) "${item.name} (${item.quantity})" else item.name
@@ -316,17 +301,11 @@ class PlatoAiRepository {
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Pantry recipe timed out", e)
-            if (allowOfflineFallback) {
-                return LocalGuestMealPlanner.generatePantryRecipe(prefs, pantryItems)
-            }
             throw IllegalStateException("Tiempo de espera agotado al crear la receta.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Pantry recipe failed", e)
-            if (allowOfflineFallback) {
-                return LocalGuestMealPlanner.generatePantryRecipe(prefs, pantryItems)
-            }
             throw e
         }
     }

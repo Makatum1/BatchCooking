@@ -83,6 +83,6 @@ class ExampleRobolectricTest {
     assertEquals("PlatoPro_Menu_Completo.pdf", PdfExportType.BOTH.fileName)
 
     val parser = context.resources.getXml(R.xml.file_paths)
-    assertTrue(parser != null)
+    org.junit.Assert.assertNotNull(parser)
   }
 }

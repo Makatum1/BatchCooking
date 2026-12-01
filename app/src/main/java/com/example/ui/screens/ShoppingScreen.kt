@@ -90,8 +90,9 @@ fun ShoppingScreen(
     val activeSupermarket = preferences.formattedSupermarkets()
     val items = (shoppingState as? DataUiState.Success)?.data ?: emptyList()
     val totalCount = items.size
-    val purchasedCount = items.count { it.purchased }
-    val totalEstimated = items.sumOf { it.estimatedPrice }
+    val purchasedCount = remember(items) { items.count { it.purchased } }
+    val totalEstimated = remember(items) { items.sumOf { it.estimatedPrice } }
+    val grouped = remember(items) { items.groupBy { it.category } }
     val progress = if (totalCount == 0) 0f else purchasedCount.toFloat() / totalCount
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -341,7 +342,6 @@ fun ShoppingScreen(
                             }
                         }
                     } else {
-                        val grouped = items.groupBy { it.category }
                         grouped.forEach { (category, categoryItems) ->
                             item(key = "header_$category") {
                                 Row(

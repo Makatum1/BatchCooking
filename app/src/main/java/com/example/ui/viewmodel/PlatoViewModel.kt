@@ -46,7 +46,6 @@ class PlatoViewModel(
     private val quotaManager: DailyAiQuotaManager,
     private val currentUserId: String,
     private val defaultDisplayName: String,
-    private val isGuestMode: Boolean = false,
 ) : ViewModel() {
 
     val remainingAiUses: StateFlow<Int> = quotaManager.remainingUses
@@ -185,7 +184,6 @@ class PlatoViewModel(
                 val generated = aiRepository.generateWeeklyPlan(
                     prefs = prefs,
                     pantryItems = pantry,
-                    allowOfflineFallback = false,
                 )
                 if (generated.meals.isEmpty()) {
                     _aiState.value = AiTaskState.Error("No se pudieron generar comidas. Intenta de nuevo.")
@@ -240,7 +238,6 @@ class PlatoViewModel(
                     prefs = prefs,
                     pantryItems = pantry,
                     existingTitles = existingTitles,
-                    allowOfflineFallback = false,
                 )
                 val saveResult = repository.replaceSingleMeal(currentUserId, meal.id, replacement)
                 saveResult.onSuccess {
@@ -282,7 +279,6 @@ class PlatoViewModel(
                 val recipe = aiRepository.generatePantryRecipe(
                     prefs = currentPreferences(),
                     pantryItems = pantry,
-                    allowOfflineFallback = false,
                 )
                 quotaManager.consumeUse()
                 _pantrySuggestedRecipe.value = recipe

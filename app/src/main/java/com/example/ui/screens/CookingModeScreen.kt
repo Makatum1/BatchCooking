@@ -92,7 +92,7 @@ fun CookingModeScreen(
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                engine?.language = Locale("es", "ES")
+                engine?.language = Locale.forLanguageTag("es-ES")
                 ttsReady = true
             }
         }

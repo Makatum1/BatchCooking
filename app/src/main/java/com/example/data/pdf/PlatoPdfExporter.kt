@@ -260,6 +260,8 @@ object PlatoPdfExporter {
                 if (bmp != null) {
                     val scaled = Bitmap.createScaledBitmap(bmp, 46, 46, true)
                     canvas.drawBitmap(scaled, MARGIN, 30f, paint)
+                    if (scaled !== bmp) bmp.recycle()
+                    scaled.recycle()
                 }
             } catch (_: Exception) {
             }

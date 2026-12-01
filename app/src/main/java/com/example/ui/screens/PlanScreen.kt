@@ -143,13 +143,20 @@ fun PlanScreen(
         dietType = quickDietType.ifBlank { "Mediterránea" },
     )
 
-    val dayMeals = meals.filter { it.dayIndex == selectedDayIndex }
+    val dayMeals = remember(meals, selectedDayIndex) {
+        meals.filter { it.dayIndex == selectedDayIndex }
+    }
+    val mealCountsByDay = remember(meals) {
+        meals.groupingBy { it.dayIndex }.eachCount()
+    }
     val currency = preferences.currencySymbol()
     val supermarket = quickSupermarkets.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Sin preferencia"
-    val estimatedPlanCost = if (shoppingItems.isNotEmpty()) {
-        shoppingItems.sumOf { it.estimatedPrice }
-    } else {
-        meals.sumOf { it.estimatedCost }
+    val estimatedPlanCost = remember(shoppingItems, meals) {
+        if (shoppingItems.isNotEmpty()) {
+            shoppingItems.sumOf { it.estimatedPrice }
+        } else {
+            meals.sumOf { it.estimatedCost }
+        }
     }
     val budgetRatio = (estimatedPlanCost / preferences.weeklyBudget.coerceAtLeast(1.0))
         .toFloat()
@@ -798,7 +805,7 @@ fun PlanScreen(
                                 ).coerceAtMost(7)
                                 itemsIndexed(CulinaryOptions.dayShortNames.take(activeDays)) { index, shortName ->
                                     val selected = index == selectedDayIndex
-                                    val count = meals.count { it.dayIndex == index }
+                                    val count = mealCountsByDay[index] ?: 0
                                     Surface(
                                         onClick = { onSelectDay(index) },
                                         shape = RoundedCornerShape(16.dp),
