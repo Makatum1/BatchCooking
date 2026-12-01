@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -437,49 +438,60 @@ fun RecipeDetailScreen(
             },
             title = { Text("Exportar receta a PDF") },
             text = {
-                Text("Puedes enviar esta receta por WhatsApp/correo o imprimirla directamente.")
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            showPdfDialog = false
-                            scope.launch {
-                                PlatoPdfExporter.exportSingleRecipeAndDeliver(
-                                    context = context,
-                                    meal = meal,
-                                    currencySymbol = currencySymbol,
-                                    deliveryMode = PdfDeliveryMode.PRINT,
-                                )
-                            }
-                        },
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Puedes enviar esta receta por WhatsApp/correo o imprimirla directamente.")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Imprimir")
-                    }
-                    Button(
-                        onClick = {
-                            showPdfDialog = false
-                            scope.launch {
-                                PlatoPdfExporter.exportSingleRecipeAndDeliver(
-                                    context = context,
-                                    meal = meal,
-                                    currencySymbol = currencySymbol,
-                                    deliveryMode = PdfDeliveryMode.SHARE,
-                                )
-                            }
-                        },
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Enviar")
+                        OutlinedButton(
+                            onClick = {
+                                showPdfDialog = false
+                                scope.launch {
+                                    PlatoPdfExporter.exportSingleRecipeAndDeliver(
+                                        context = context,
+                                        meal = meal,
+                                        currencySymbol = currencySymbol,
+                                        deliveryMode = PdfDeliveryMode.PRINT,
+                                    )
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Imprimir", maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                showPdfDialog = false
+                                scope.launch {
+                                    PlatoPdfExporter.exportSingleRecipeAndDeliver(
+                                        context = context,
+                                        meal = meal,
+                                        currencySymbol = currencySymbol,
+                                        deliveryMode = PdfDeliveryMode.SHARE,
+                                    )
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Enviar", maxLines = 1)
+                        }
                     }
                 }
             },
-            dismissButton = {
+            confirmButton = {
                 TextButton(onClick = { showPdfDialog = false }) {
-                    Text("Cancelar")
+                    Text("Cerrar")
                 }
             },
         )

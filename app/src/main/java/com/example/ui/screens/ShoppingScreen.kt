@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -241,9 +242,10 @@ fun ShoppingScreen(
                                     Button(
                                         onClick = onMovePurchasedToPantry,
                                         shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("move_to_pantry_button"),
                                     ) {
                                         Icon(
@@ -255,16 +257,18 @@ fun ShoppingScreen(
                                         Text(
                                             text = "A Despensa",
                                             style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
                                         )
                                     }
                                     OutlinedButton(
                                         onClick = onClearPurchased,
                                         shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp),
+                                            .heightIn(min = 48.dp),
                                     ) {
-                                        Text("Limpiar")
+                                        Text("Limpiar", maxLines = 1)
                                     }
                                 }
                             }

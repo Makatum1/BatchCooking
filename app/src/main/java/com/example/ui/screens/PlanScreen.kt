@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -170,19 +171,20 @@ fun PlanScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 164.dp),
+                    ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_hero_mediterranean_1796125953564),
                             contentDescription = stringResource(R.string.app_name),
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(164.dp),
+                            modifier = Modifier.matchParentSize(),
                         )
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(164.dp)
+                                .matchParentSize()
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
@@ -195,18 +197,19 @@ fun PlanScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(164.dp)
+                                .heightIn(min = 164.dp)
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Surface(
                                     color = Color.White.copy(alpha = 0.22f),
                                     shape = RoundedCornerShape(50),
+                                    modifier = Modifier.weight(1f, fill = false),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -223,9 +226,12 @@ fun PlanScreen(
                                             text = "${preferences.servings} pers · ${preferences.dietType}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
+                                Spacer(modifier = Modifier.weight(1f, fill = true))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Surface(
                                         onClick = { showPdfDialog = true },
@@ -533,11 +539,16 @@ fun PlanScreen(
                                     OutlinedButton(
                                         onClick = onOpenProfile,
                                         shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp),
+                                            .heightIn(min = 48.dp),
                                     ) {
-                                        Text("Más filtros")
+                                        Text(
+                                            text = "Más filtros",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                     Button(
                                         onClick = {
@@ -546,14 +557,19 @@ fun PlanScreen(
                                         },
                                         enabled = !isGenerating && hasAiQuota,
                                         shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .weight(1.3f)
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("plan_quick_generate_button"),
                                     ) {
                                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(if (hasAiQuota) "Generar plan ($remainingAiUses/$maxDailyAiUses)" else "Sin usos hoy")
+                                        Text(
+                                            text = if (hasAiQuota) "Generar ($remainingAiUses/$maxDailyAiUses)" else "Sin usos hoy",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -991,6 +1007,18 @@ fun PlanScreen(
                             )
                         }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            showNewPlanDialog = false
+                            showQuickAdjustments = true
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp),
+                    ) {
+                        Text("Editar ajustes primero")
+                    }
                 }
             },
             confirmButton = {
@@ -1006,18 +1034,8 @@ fun PlanScreen(
                 }
             },
             dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            showNewPlanDialog = false
-                            showQuickAdjustments = true
-                        }
-                    ) {
-                        Text("Editar ajustes")
-                    }
-                    TextButton(onClick = { showNewPlanDialog = false }) {
-                        Text("Cancelar")
-                    }
+                TextButton(onClick = { showNewPlanDialog = false }) {
+                    Text("Cancelar")
                 }
             },
         )
@@ -1254,21 +1272,23 @@ private fun EmptyPlanCard(
                 OutlinedButton(
                     onClick = onConfigureProfile,
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
+                        .heightIn(min = 48.dp),
                 ) {
-                    Text("Personalizar")
+                    Text("Personalizar", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Button(
                     onClick = onGeneratePlan,
                     enabled = !isGenerating,
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
+                        .heightIn(min = 48.dp),
                 ) {
-                    Text("Generar ahora")
+                    Text("Generar ahora", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
