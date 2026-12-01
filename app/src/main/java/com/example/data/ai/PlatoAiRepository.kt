@@ -24,8 +24,11 @@ import java.net.URL
 
 private const val TAG = "PlatoAiRepository"
 private const val MODEL_NAME = "gemini-3.8-flash"
-private const val GROQ_MODEL_NAME = "openai/gpt-oss-120b"
-private const val GROQ_FALLBACK_MODEL_NAME = "openai/gpt-oss-20b"
+private val GROQ_MODELS_BY_EFFECTIVENESS = listOf(
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+)
 private const val GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 private const val AI_TIMEOUT_MS = 60_000L
 
@@ -139,7 +142,7 @@ class PlatoAiRepository {
             - Número de personas (raciones exactas): ${prefs.servings}. Escala todas las cantidades de ingredientes y costes para ${prefs.servings} personas.
             - Días a planificar (${daysList.size} días): ${daysList.joinToString(", ")} (dayIndex de 0 a ${daysList.size - 1}).
             - Comidas por día: ${slots.joinToString(", ")}. Genera exactamente 1 plato por cada combinación día + comida.
-            - Tipo de dieta: ${prefs.dietType}.
+            - Tipo de dieta (combinación obligatoria): ${prefs.formattedDiets()}.
             - Objetivo: ${prefs.goal}.
             - Tiempo máximo habitual de cocina: ${prefs.maxPrepMinutes} minutos.
             - Nivel de cocina: ${prefs.skillLevel}.
@@ -227,7 +230,7 @@ class PlatoAiRepository {
             - NO repitas ninguno de estos platos ya presentes en la semana: ${existingTitles.joinToString(", ")}.
             - dayIndex debe ser ${currentMeal.dayIndex}, dayName debe ser "${currentMeal.dayName}", mealType debe ser "${currentMeal.mealType}".
             - Raciones exactas: ${prefs.servings} personas.
-            - Dieta: ${prefs.dietType}. Objetivo: ${prefs.goal}.
+            - Dieta: ${prefs.formattedDiets()}. Objetivo: ${prefs.goal}.
             - Tiempo máximo: ${prefs.maxPrepMinutes} min. Nivel: ${prefs.skillLevel}.
             - Presupuesto objetivo para este plato: alrededor de ${"%.2f".format(currentMeal.estimatedCost.coerceAtLeast(3.0))} ${prefs.currency}.
             - Electrodomésticos: ${prefs.appliances.joinToString(", ").ifBlank { "Básicos" }}.
@@ -278,7 +281,7 @@ class PlatoAiRepository {
             $pantryText.
             Requisitos:
             - Escala para ${prefs.servings} personas.
-            - Dieta: ${prefs.dietType}.
+            - Dieta: ${prefs.formattedDiets()}.
             - PROHIBIDO por alergias: ${prefs.allergies.joinToString(", ").ifBlank { "Ninguna" }}.
             - NO gustan: ${prefs.dislikes.joinToString(", ").ifBlank { "Ninguno" }}.
             - Tiempo máximo: ${prefs.maxPrepMinutes} min.
@@ -436,16 +439,20 @@ class PlatoAiRepository {
 
     private suspend fun callGroqJson(prompt: String): String = withTimeout(AI_TIMEOUT_MS) {
         withContext(Dispatchers.IO) {
-            try {
-                executeGroqRequest(prompt, GROQ_MODEL_NAME)
-            } catch (e: GroqModelNotFoundException) {
-                Log.w(TAG, "Primary Groq model unavailable, retrying with fallback", e)
-                executeGroqRequest(prompt, GROQ_FALLBACK_MODEL_NAME)
+            var lastError: Exception? = null
+            for (modelName in GROQ_MODELS_BY_EFFECTIVENESS) {
+                try {
+                    return@withContext executeGroqRequest(prompt, modelName)
+                } catch (e: GroqRetryableException) {
+                    Log.w(TAG, "Groq model $modelName failed, trying next model", e)
+                    lastError = e
+                }
             }
+            throw (lastError ?: IllegalStateException("No hay modelos de Groq disponibles en este momento."))
         }
     }
 
-    private class GroqModelNotFoundException(message: String) : IllegalStateException(message)
+    private class GroqRetryableException(message: String) : IllegalStateException(message)
 
     private fun executeGroqRequest(prompt: String, modelName: String): String {
         val apiKey = BuildConfig.GROQ_API_KEY.trim()
@@ -492,14 +499,14 @@ class PlatoAiRepository {
         conn.disconnect()
 
         if (code == 429) {
-            throw IllegalStateException("Se ha agotado el límite gratuito de tokens en Groq. Inténtalo más tarde o mañana.")
+            throw GroqRetryableException("Se ha agotado el límite gratuito de tokens en Groq ($modelName). Inténtalo más tarde o mañana.")
         }
-        if (code == 404) {
+        if (code == 404 || code >= 500) {
             val detail = runCatching {
                 JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()
             }.getOrDefault("")
-            throw GroqModelNotFoundException(
-                detail.ifBlank { "Modelo Groq no disponible (404)." }
+            throw GroqRetryableException(
+                detail.ifBlank { "Modelo Groq $modelName no disponible ($code)." }
             )
         }
         if (code !in 200..299) {

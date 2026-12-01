@@ -122,7 +122,7 @@ fun PlanScreen(
     var quickBudget by remember { mutableDoubleStateOf(preferences.weeklyBudget) }
     var quickMealSlots by remember { mutableStateOf(preferences.mealSlots) }
     var quickSupermarkets by remember { mutableStateOf(preferences.selectedSupermarketsList()) }
-    var quickDietType by remember { mutableStateOf(preferences.dietType) }
+    var quickDiets by remember { mutableStateOf(preferences.selectedDietsList()) }
     var customSupermarketInput by remember { mutableStateOf("") }
 
     LaunchedEffect(preferences) {
@@ -131,7 +131,7 @@ fun PlanScreen(
         quickBudget = preferences.weeklyBudget
         quickMealSlots = preferences.mealSlots
         quickSupermarkets = preferences.selectedSupermarketsList()
-        quickDietType = preferences.dietType
+        quickDiets = preferences.selectedDietsList()
     }
 
     fun buildQuickPreferences(): UserPreferences = preferences.copy(
@@ -140,7 +140,7 @@ fun PlanScreen(
         weeklyBudget = quickBudget.coerceIn(10.0, 2000.0),
         mealSlots = quickMealSlots.ifEmpty { listOf("Comida", "Cena") },
         preferredSupermarket = quickSupermarkets.joinToString(", ").take(60),
-        dietType = quickDietType.ifBlank { "Mediterránea" },
+        dietType = quickDiets.ifEmpty { listOf("Mediterránea") }.joinToString(", ").take(50),
     )
 
     val dayMeals = remember(meals, selectedDayIndex) {
@@ -522,17 +522,28 @@ fun PlanScreen(
                                     }
                                 }
 
-                                // Diet quick selector
+                                // Diet quick selector (up to 2 combined)
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = "Tipo de dieta",
+                                        text = "Tipo de dieta (elige 1 o 2)",
                                         style = MaterialTheme.typography.labelLarge,
                                     )
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(CulinaryOptions.dietTypes) { diet ->
+                                            val isSelected = quickDiets.any { it.equals(diet, ignoreCase = true) }
                                             FilterChip(
-                                                selected = quickDietType == diet,
-                                                onClick = { quickDietType = diet },
+                                                selected = isSelected,
+                                                onClick = {
+                                                    quickDiets = when {
+                                                        isSelected && quickDiets.size > 1 ->
+                                                            quickDiets.filterNot { it.equals(diet, ignoreCase = true) }
+                                                        !isSelected && quickDiets.size < 2 ->
+                                                            quickDiets + diet
+                                                        !isSelected ->
+                                                            quickDiets.drop(1) + diet
+                                                        else -> quickDiets
+                                                    }
+                                                },
                                                 label = { Text(diet) },
                                             )
                                         }
@@ -1009,7 +1020,7 @@ fun PlanScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                text = "• Dieta: $quickDietType",
+                                text = "• Dieta: ${quickDiets.joinToString(", ")}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }

@@ -82,7 +82,7 @@ fun ProfileScreen(
     var currency by remember { mutableStateOf(preferences.currency) }
     var servings by remember { mutableIntStateOf(preferences.servings) }
     var daysCount by remember { mutableIntStateOf(preferences.daysCount) }
-    var dietType by remember { mutableStateOf(preferences.dietType) }
+    var selectedDiets by remember { mutableStateOf(preferences.selectedDietsList()) }
     var goal by remember { mutableStateOf(preferences.goal) }
     var maxPrepMinutes by remember { mutableIntStateOf(preferences.maxPrepMinutes) }
     var skillLevel by remember { mutableStateOf(preferences.skillLevel) }
@@ -102,7 +102,7 @@ fun ProfileScreen(
         currency = preferences.currency
         servings = preferences.servings
         daysCount = preferences.daysCount
-        dietType = preferences.dietType
+        selectedDiets = preferences.selectedDietsList()
         goal = preferences.goal
         maxPrepMinutes = preferences.maxPrepMinutes
         skillLevel = preferences.skillLevel
@@ -119,7 +119,7 @@ fun ProfileScreen(
         currency = currency,
         servings = servings,
         daysCount = daysCount,
-        dietType = dietType,
+        dietType = selectedDiets.ifEmpty { listOf("Mediterránea") }.joinToString(", ").take(50),
         goal = goal,
         maxPrepMinutes = maxPrepMinutes,
         skillLevel = skillLevel,
@@ -332,17 +332,33 @@ fun ProfileScreen(
             }
         }
 
-        // 2. Diet Type & Goal
+        // 2. Diet Type (up to 2) & Goal
         item {
             SectionCard(title = "Tipo de dieta y objetivo") {
+                Text(
+                    text = "Puedes combinar hasta 2 tipos de dieta (ej. Mediterránea + Alta en proteína).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     CulinaryOptions.dietTypes.forEach { option ->
+                        val isSelected = selectedDiets.any { it.equals(option, ignoreCase = true) }
                         FilterChip(
-                            selected = dietType == option,
-                            onClick = { dietType = option },
+                            selected = isSelected,
+                            onClick = {
+                                selectedDiets = when {
+                                    isSelected && selectedDiets.size > 1 ->
+                                        selectedDiets.filterNot { it.equals(option, ignoreCase = true) }
+                                    !isSelected && selectedDiets.size < 2 ->
+                                        selectedDiets + option
+                                    !isSelected ->
+                                        selectedDiets.drop(1) + option
+                                    else -> selectedDiets
+                                }
+                            },
                             label = { Text(option) },
                         )
                     }

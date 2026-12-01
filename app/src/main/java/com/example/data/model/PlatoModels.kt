@@ -44,6 +44,17 @@ data class UserPreferences(
 
     fun formattedSupermarkets(): String =
         selectedSupermarketsList().takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Sin preferencia"
+
+    fun selectedDietsList(): List<String> =
+        dietType
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(2)
+            .ifEmpty { listOf("Mediterránea") }
+
+    fun formattedDiets(): String = selectedDietsList().joinToString(", ")
 }
 
 @Keep

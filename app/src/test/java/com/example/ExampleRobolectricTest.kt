@@ -54,8 +54,12 @@ class ExampleRobolectricTest {
     val defaultPrefs = UserPreferences()
     assertTrue(defaultPrefs.selectedSupermarketsList().isEmpty())
 
-    val multiMarketPrefs = defaultPrefs.copy(preferredSupermarket = "Mercadona, Lidl")
+    val multiMarketPrefs = defaultPrefs.copy(
+      preferredSupermarket = "Mercadona, Lidl",
+      dietType = "Mediterránea, Alta en proteína",
+    )
     assertEquals(listOf("Mercadona", "Lidl"), multiMarketPrefs.selectedSupermarketsList())
+    assertEquals(listOf("Mediterránea", "Alta en proteína"), multiMarketPrefs.selectedDietsList())
   }
 
   @Test
