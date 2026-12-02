@@ -198,6 +198,7 @@ object CulinaryOptions {
         "Airfryer",
         "Horno",
         "Microondas",
+        "Thermomix",
         "Robot de cocina",
         "Batidora",
         "Olla rápida",

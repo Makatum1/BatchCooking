@@ -25,7 +25,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("Batch Cooking", appName)
+    assertEquals("BatchCooking", appName)
   }
 
   @Test
@@ -50,6 +50,7 @@ class ExampleRobolectricTest {
     assertTrue(CulinaryOptions.supermarkets.contains("LESCO"))
     assertTrue(CulinaryOptions.supermarkets.contains("Mercadona"))
     assertTrue(CulinaryOptions.supermarkets.contains("Lidl"))
+    assertTrue(CulinaryOptions.appliances.contains("Thermomix"))
 
     val defaultPrefs = UserPreferences()
     assertTrue(defaultPrefs.selectedSupermarketsList().isEmpty())

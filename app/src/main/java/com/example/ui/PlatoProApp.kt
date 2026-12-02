@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -18,8 +19,10 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -30,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +92,7 @@ private enum class PlatoTab(
 
 private const val SESSION_PREFS = "platopro_session"
 private const val KEY_IS_GUEST = "is_guest"
+private const val KEY_DISCLAIMER_ACCEPTED = "disclaimer_accepted"
 private const val GUEST_USER_ID = "guest_local"
 
 @Composable
@@ -98,6 +103,9 @@ fun PlatoProRoot() {
     }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var isGuestMode by remember { mutableStateOf(sessionPrefs.getBoolean(KEY_IS_GUEST, false)) }
+    var disclaimerAccepted by remember {
+        mutableStateOf(sessionPrefs.getBoolean(KEY_DISCLAIMER_ACCEPTED, false))
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -149,6 +157,35 @@ fun PlatoProRoot() {
                 },
             )
         }
+    }
+
+    if (!disclaimerAccepted) {
+        BackHandler(enabled = true) { }
+        AlertDialog(
+            onDismissRequest = { },
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+            ),
+            title = { Text("Aviso importante") },
+            text = {
+                Text(
+                    text = "Esta aplicación ofrece sugerencias generadas por IA con fines informativos. No sustituye el consejo médico o nutricional profesional. Consulta a un especialista antes de iniciar cualquier cambio en tu alimentación, especialmente si tienes condiciones de salud preexistentes.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        sessionPrefs.edit().putBoolean(KEY_DISCLAIMER_ACCEPTED, true).apply()
+                        disclaimerAccepted = true
+                    },
+                    modifier = Modifier.testTag("accept_disclaimer_button"),
+                ) {
+                    Text("Aceptar")
+                }
+            },
+        )
     }
 }
 

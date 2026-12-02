@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,7 +80,7 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
 ) {
     var weeklyBudget by remember { mutableDoubleStateOf(preferences.weeklyBudget) }
-    var currency by remember { mutableStateOf(preferences.currency) }
+    var currency by remember { mutableStateOf("EUR") }
     var servings by remember { mutableIntStateOf(preferences.servings) }
     var daysCount by remember { mutableIntStateOf(preferences.daysCount) }
     var selectedDiets by remember { mutableStateOf(preferences.selectedDietsList()) }
@@ -99,7 +100,7 @@ fun ProfileScreen(
 
     LaunchedEffect(preferences) {
         weeklyBudget = preferences.weeklyBudget
-        currency = preferences.currency
+        currency = "EUR"
         servings = preferences.servings
         daysCount = preferences.daysCount
         selectedDiets = preferences.selectedDietsList()
@@ -131,16 +132,14 @@ fun ProfileScreen(
         preferredSupermarket = selectedSupermarkets.joinToString(", ").take(60),
     )
 
-    val currencySymbol = when (currency) {
-        "USD" -> "$"
-        "MXN" -> "MX$"
-        else -> "€"
-    }
+    val currencySymbol = "€"
     val favorites = (favoritesState as? DataUiState.Success)?.data ?: emptyList()
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
@@ -188,13 +187,12 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf("EUR", "USD", "MXN").forEach { code ->
-                        FilterChip(
-                            selected = currency == code,
-                            onClick = { currency = code },
-                            label = { Text(code) },
-                        )
-                    }
+                    FilterChip(
+                        selected = true,
+                        onClick = { currency = "EUR" },
+                        label = { Text("Euro (€)") },
+                        modifier = Modifier.testTag("currency_eur_chip"),
+                    )
                 }
 
                 // Household size stepper
@@ -203,9 +201,13 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                    ) {
                         Text(
-                            text = "¿Cuántos sois en casa?",
+                            text = "Número de personas",
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
@@ -217,18 +219,18 @@ fun ProfileScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = { if (servings > 1) servings -= 1 },
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(44.dp),
                         ) {
                             Icon(Icons.Rounded.Remove, contentDescription = "Menos personas")
                         }
                         Text(
                             text = "$servings",
                             style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.padding(horizontal = 8.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp),
                         )
                         IconButton(
                             onClick = { if (servings < 12) servings += 1 },
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(44.dp),
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = "Más personas")
                         }
@@ -237,7 +239,10 @@ fun ProfileScreen(
 
                 // Days & Meal Slots
                 Text(text = "Días a planificar", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     listOf(3, 5, 7).forEach { days ->
                         FilterChip(
                             selected = daysCount == days,
@@ -489,7 +494,10 @@ fun ProfileScreen(
         item {
             SectionCard(title = "Tu cocina y tiempo") {
                 Text(text = "Tiempo máximo habitual", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     listOf(15, 30, 45, 60).forEach { mins ->
                         FilterChip(
                             selected = maxPrepMinutes == mins,
@@ -500,7 +508,10 @@ fun ProfileScreen(
                 }
 
                 Text(text = "Nivel de cocina", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     CulinaryOptions.skillLevels.forEach { level ->
                         FilterChip(
                             selected = skillLevel == level,
