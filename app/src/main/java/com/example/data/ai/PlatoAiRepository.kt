@@ -25,12 +25,12 @@ import java.net.URL
 private const val TAG = "PlatoAiRepository"
 private const val MODEL_NAME = "gemini-3.8-flash"
 private val GROQ_MODELS_BY_EFFECTIVENESS = listOf(
-    "openai/gpt-oss-120b",
-    "qwen/qwen3.8-27b",
-    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b" to 24576,
+    "qwen/qwen3.8-27b" to 16384,
+    "openai/gpt-oss-20b" to 24576,
 )
 private const val GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
-private const val AI_TIMEOUT_MS = 60_000L
+private const val AI_TIMEOUT_MS = 90_000L
 
 class PlatoAiRepository {
 
@@ -147,13 +147,19 @@ class PlatoAiRepository {
             "Presupuesto semanal MÁXIMO: ${prefs.weeklyBudget} ${prefs.currency} (la suma de shoppingList.estimatedPrice debe ajustarse a este presupuesto o quedar por debajo)."
         }
 
+        val concisenessRule = if (expectedMealsCount >= 12) {
+            "4. Al ser un plan amplio ($expectedMealsCount platos), sé conciso en cada plato: description de 1 frase breve, máximo 2 tags, ingredientes claros y 3 pasos directos para no exceder el límite de tokens."
+        } else {
+            "4. Incluye ingredientes exactos y 3 a 5 pasos claros por plato."
+        }
+
         val prompt = """
             Eres un chef nutricionista y planificador experto en ahorro doméstico en español.
-            Diseña un menú semanal realista, delicioso, variado y 100% adaptado a estas condiciones:
+            Diseña un menú realista, delicioso, variado y 100% adaptado a estas condiciones (máximo 7 días):
             - $supermarketPromptLine
             - $budgetPromptLine
             - Número de personas (raciones exactas): ${prefs.servings}. Escala todas las cantidades de ingredientes y costes para ${prefs.servings} personas.
-            - Días a planificar (${daysList.size} días): ${daysList.joinToString(", ")} (dayIndex de 0 a ${daysList.size - 1}).
+            - Días a planificar (${daysList.size} días, máximo 7): ${daysList.joinToString(", ")} (dayIndex de 0 a ${daysList.size - 1}).
             - Comidas por día (${slots.size}): ${slots.joinToString(", ")}.
             - OBLIGATORIO: el array "meals" DEBE contener EXACTAMENTE $expectedMealsCount platos, uno para cada combinación: $combinationsList. NO devuelvas solo 1 plato.
             - Tipo de dieta (combinación obligatoria): ${prefs.formattedDiets()}.
@@ -167,9 +173,10 @@ class PlatoAiRepository {
             - INGREDIENTES YA EN DESPENSA (úsalos en las recetas y NO los incluyas en shoppingList si ya hay suficiente): $pantryText.
 
             Requisitos de calidad:
-            1. Todas las recetas en español natural, con ingredientes exactos para ${prefs.servings} personas y 3 a 5 pasos claros.
+            1. Todas las recetas en español natural, con ingredientes exactos para ${prefs.servings} personas.
             2. Consolida la lista de la compra (shoppingList) sumando cantidades de ingredientes repetidos durante la semana para comprar de forma inteligente.
             3. Respeta rigurosamente las alergias, dieta, presupuesto y el número exacto de $expectedMealsCount platos.
+            $concisenessRule
         """.trimIndent()
 
         return try {
@@ -223,7 +230,7 @@ class PlatoAiRepository {
             parseWeeklyPlan(extractJsonObject(rawJson), prefs.servings, selectedSupermarkets)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Weekly plan generation timed out", e)
-            throw IllegalStateException("La generación tardó más de 60 segundos. Inténtalo de nuevo.")
+            throw IllegalStateException("La generación tardó demasiado. Inténtalo de nuevo.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -455,13 +462,23 @@ class PlatoAiRepository {
     private suspend fun callGroqJson(prompt: String): String = withTimeout(AI_TIMEOUT_MS) {
         withContext(Dispatchers.IO) {
             var lastError: Exception? = null
-            for (modelName in GROQ_MODELS_BY_EFFECTIVENESS) {
+            for ((modelName, maxOutTokens) in GROQ_MODELS_BY_EFFECTIVENESS) {
                 try {
-                    return@withContext executeGroqRequest(prompt, modelName, enforceJsonMode = true)
+                    return@withContext executeGroqRequest(
+                        prompt = prompt,
+                        modelName = modelName,
+                        maxOutputTokens = maxOutTokens,
+                        enforceJsonMode = true,
+                    )
                 } catch (e: GroqJsonValidationException) {
                     Log.w(TAG, "Groq JSON validation failed on $modelName, retrying without strict json_object mode", e)
                     try {
-                        return@withContext executeGroqRequest(prompt, modelName, enforceJsonMode = false)
+                        return@withContext executeGroqRequest(
+                            prompt = prompt,
+                            modelName = modelName,
+                            maxOutputTokens = maxOutTokens,
+                            enforceJsonMode = false,
+                        )
                     } catch (inner: GroqRetryableException) {
                         lastError = inner
                     }
@@ -480,6 +497,7 @@ class PlatoAiRepository {
     private fun executeGroqRequest(
         prompt: String,
         modelName: String,
+        maxOutputTokens: Int,
         enforceJsonMode: Boolean,
     ): String {
         val apiKey = BuildConfig.GROQ_API_KEY.trim()
@@ -487,7 +505,7 @@ class PlatoAiRepository {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
-            readTimeout = 55_000
+            readTimeout = 80_000
             doOutput = true
             setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -496,7 +514,7 @@ class PlatoAiRepository {
         val body = JSONObject().apply {
             put("model", modelName)
             put("temperature", 0.6)
-            put("max_tokens", 8192)
+            put("max_completion_tokens", maxOutputTokens)
             if (enforceJsonMode) {
                 put("response_format", JSONObject().put("type", "json_object"))
             }
@@ -531,8 +549,11 @@ class PlatoAiRepository {
         if (code == 429) {
             throw GroqRetryableException("Se ha agotado temporalmente el límite gratuito de la IA. Inténtalo en unos minutos o mañana.")
         }
-        if (code == 400 && responseText.contains("json", ignoreCase = true)) {
-            throw GroqJsonValidationException("La IA no pudo validar el formato JSON de la respuesta.")
+        if (code == 400) {
+            if (enforceJsonMode) {
+                throw GroqJsonValidationException("La IA no pudo validar el formato JSON de la respuesta.")
+            }
+            throw GroqRetryableException("La petición superó el formato o límite de tokens del modelo. Probando alternativa.")
         }
         if (code == 404 || code >= 500) {
             throw GroqRetryableException("El servicio de IA no está disponible temporalmente ($code).")
